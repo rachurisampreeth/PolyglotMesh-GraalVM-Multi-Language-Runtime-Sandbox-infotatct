@@ -102,6 +102,35 @@ int main() {
     setStatus('Ready');
   };
 
+  // Download current language code
+  const downloadCode = () => {
+    const extensions = {
+      python: 'py',
+      java: 'java',
+      javascript: 'js',
+      c: 'c'
+    };
+
+    const code = getCode();
+    const extension = extensions[activeLang];
+
+    const blob = new Blob([code], {
+      type: 'text/plain;charset=utf-8'
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = `main.${extension}`;
+
+    document.body.appendChild(link);
+    link.click();
+
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   // Copy console output
   const copyOutput = async () => {
     if (!output) return;
@@ -243,6 +272,14 @@ int main() {
             <span>Editing: {languageNames[activeLang]}</span>
 
             <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                className="clear-button"
+                onClick={downloadCode}
+                disabled={running}
+              >
+                ↓ Download Code
+              </button>
+
               <button
                 className="clear-button"
                 onClick={resetCode}
