@@ -131,6 +131,27 @@ int main() {
     URL.revokeObjectURL(url);
   };
 
+  // Download console output as a text file
+  const downloadOutput = () => {
+    if (!output) return;
+
+    const blob = new Blob([output], {
+      type: 'text/plain;charset=utf-8'
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = 'output.txt';
+
+    document.body.appendChild(link);
+    link.click();
+
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   // Copy console output
   const copyOutput = async () => {
     if (!output) return;
@@ -338,6 +359,14 @@ int main() {
                 disabled={!output || running}
               >
                 Copy Output
+              </button>
+
+              <button
+                className="clear-button"
+                onClick={downloadOutput}
+                disabled={!output || running}
+              >
+                ↓ Download Output
               </button>
 
               <button
