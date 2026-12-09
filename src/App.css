@@ -457,3 +457,99 @@ button:disabled {
     min-height: 300px;
   }
 }
+/* Day 11 - Metric Cards */
+
+.metrics-section {
+  margin-bottom: 26px;
+}
+
+.metrics-heading {
+  margin-bottom: 18px;
+}
+
+.metrics-heading h2 {
+  color: #f5f6ff;
+  font-size: 21px;
+  margin: 0 0 6px;
+}
+
+.metrics-heading p {
+  color: #8792ad;
+  font-size: 13px;
+  margin: 0;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+}
+
+.metric-card {
+  background: #151f38;
+  border: 1px solid #303b59;
+  border-radius: 14px;
+  padding: 20px;
+  transition: 0.2s ease;
+}
+
+.metric-card:hover {
+  transform: translateY(-4px);
+  border-color: #806aff;
+}
+
+.metric-card-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 15px;
+}
+
+.metric-icon {
+  font-size: 23px;
+}
+
+.metric-card h3 {
+  color: #ffffff;
+  font-size: 27px;
+  margin: 0 0 7px;
+}
+
+.metric-card h4 {
+  color: #c5cce0;
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+
+.metric-card p {
+  color: #8792ad;
+  font-size: 12px;
+  margin: 0;
+}
+
+.metric-card.purple .metric-icon {
+  color: #a78bfa;
+}
+
+.metric-card.green .metric-icon {
+  color: #36d399;
+}
+
+.metric-card.orange .metric-icon {
+  color: #f6c878;
+}
+
+.metric-card.blue .metric-icon {
+  color: #60a5fa;
+}
+
+@media (max-width: 900px) {
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .metrics-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -3,6 +3,36 @@ import { useState } from 'react';
 import './App.css';
 import MonacoEditor from './components/MonacoPythonEditor';
 
+const metricData = [
+  {
+    title: 'Total Runs',
+    value: '128',
+    icon: '▶',
+    description: 'Total program runs',
+    color: 'purple'
+  },
+  {
+    title: 'Success Rate',
+    value: '96.8%',
+    icon: '✓',
+    description: 'Successful executions',
+    color: 'green'
+  },
+  {
+    title: 'Avg. Runtime',
+    value: '0.42s',
+    icon: '◷',
+    description: 'Average execution time',
+    color: 'orange'
+  },
+  {
+    title: 'Languages',
+    value: '4',
+    icon: '</>',
+    description: 'Supported languages',
+    color: 'blue'
+  }
+];
 function App() {
   const [activeLang, setActiveLang] = useState('python');
 
@@ -226,6 +256,26 @@ int main() {
 
   return (
     <div className="app-container">
+      <section className="metrics-section">
+  <div className="metrics-heading">
+    <h2>Performance Overview</h2>
+    <p>Monitor your code execution metrics</p>
+  </div>
+
+  <div className="metrics-grid">
+    {metricData.map((metric) => (
+      <div className={`metric-card ${metric.color}`} key={metric.title}>
+        <div className="metric-card-top">
+          <span className="metric-icon">{metric.icon}</span>
+        </div>
+
+        <h3>{metric.value}</h3>
+        <h4>{metric.title}</h4>
+        <p>{metric.description}</p>
+      </div>
+    ))}
+  </div>
+</section>
 
       <header className="app-header">
         <div className="brand">
