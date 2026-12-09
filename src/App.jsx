@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import './App.css';
 import MonacoEditor from './components/MonacoPythonEditor';
+import MetricsChart from './components/MetricsChart';
 
 const metricData = [
   {
@@ -276,6 +277,7 @@ int main() {
     ))}
   </div>
 </section>
+     <MetricsChart />
 
       <header className="app-header">
         <div className="brand">
