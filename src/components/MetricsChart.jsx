@@ -9,15 +9,8 @@ import {
   ResponsiveContainer
 } from 'recharts';
 
-const chartData = [
-  { language: 'Python', time: 0.42 },
-  { language: 'Java', time: 0.65 },
-  { language: 'JavaScript', time: 0.31 },
-  { language: 'C', time: 0.25 }
-];
-
-function MetricsChart() {
-  return (
+function MetricsChart({ chartData }) { 
+   return (
     <section className="chart-section">
       <div className="chart-heading">
         <h2>Language Performance Comparison</h2>

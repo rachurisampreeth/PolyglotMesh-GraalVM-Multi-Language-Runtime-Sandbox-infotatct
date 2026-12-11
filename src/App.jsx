@@ -1,6 +1,5 @@
 
-import { useState } from 'react';
-import './App.css';
+import { useState, useEffect } from 'react';import './App.css';
 import MonacoEditor from './components/MonacoPythonEditor';
 import MetricsChart from './components/MetricsChart';
 
@@ -35,7 +34,18 @@ const metricData = [
   }
 ];
 function App() {
+  const [chartData, setChartData] = useState([
+  { language: 'Python', time: 0.42 },
+  { language: 'Java', time: 0.65 },
+  { language: 'JavaScript', time: 0.31 },
+  { language: 'C', time: 0.25 }
+]);
   const [activeLang, setActiveLang] = useState('python');
+  const [liveMetrics, setLiveMetrics] = useState({
+  totalRuns: 128,
+  successRate: 96.8,
+  avgRuntime: 0.42
+});
 
   const [languageNames, setLanguageNames] = useState({
     python: 'Python',
@@ -81,6 +91,26 @@ int main() {
   const [javaCode, setJavaCode] = useState(defaultCode.java);
   const [jsCode, setJsCode] = useState(defaultCode.javascript);
   const [cCode, setCCode] = useState(defaultCode.c);
+  useEffect(() => {
+  const intervalId = setInterval(() => {
+
+    setLiveMetrics((prev) => ({
+      totalRuns: prev.totalRuns + Math.floor(Math.random() * 3) + 1,
+      successRate: Number((95 + Math.random() * 4).toFixed(1)),
+      avgRuntime: Number((0.3 + Math.random() * 0.4).toFixed(2))
+    }));
+
+    setChartData([
+      { language: 'Python', time: Number((0.3 + Math.random() * 0.4).toFixed(2)) },
+      { language: 'Java', time: Number((0.4 + Math.random() * 0.4).toFixed(2)) },
+      { language: 'JavaScript', time: Number((0.2 + Math.random() * 0.4).toFixed(2)) },
+      { language: 'C', time: Number((0.2 + Math.random() * 0.3).toFixed(2)) }
+    ]);
+
+  }, 5000);
+
+  return () => clearInterval(intervalId);
+}, []);
 
   const getCode = () => {
     switch (activeLang) {
@@ -270,14 +300,22 @@ int main() {
           <span className="metric-icon">{metric.icon}</span>
         </div>
 
-        <h3>{metric.value}</h3>
+        <h3>
+  {metric.title === 'Total Runs'
+    ? liveMetrics.totalRuns
+    : metric.title === 'Success Rate'
+    ? `${liveMetrics.successRate}%`
+    : metric.title === 'Avg. Runtime'
+    ? `${liveMetrics.avgRuntime}s`
+    : metric.value}
+</h3>
         <h4>{metric.title}</h4>
         <p>{metric.description}</p>
       </div>
     ))}
   </div>
 </section>
-     <MetricsChart />
+     <MetricsChart chartData={chartData} />
 
       <header className="app-header">
         <div className="brand">
