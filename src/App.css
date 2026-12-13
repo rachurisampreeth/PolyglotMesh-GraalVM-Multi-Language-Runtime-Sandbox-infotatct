@@ -680,3 +680,185 @@ button:disabled {
     height: 260px;
   }
 }
+
+/* Day 16 - Data Explorer Panel */
+
+.data-panel {
+  margin: 25px 0;
+  padding: 24px;
+  background: #171a2b;
+  border: 1px solid #30354d;
+  border-radius: 16px;
+  color: #ffffff;
+}
+
+.data-panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 22px;
+}
+
+.data-panel-heading h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+.data-panel-heading p {
+  margin: 0;
+  color: #a0a5bd;
+  font-size: 14px;
+}
+
+.data-count {
+  background: #292d49;
+  color: #a99cff;
+  padding: 8px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+}
+
+.data-layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 20px;
+}
+
+.collection-list,
+.document-list {
+  background: #1e2236;
+  border: 1px solid #30354d;
+  border-radius: 12px;
+  padding: 18px;
+}
+
+.collection-list h3,
+.document-list h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+}
+
+.collection-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  margin-bottom: 8px;
+  background: transparent;
+  color: #c5c9dc;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.collection-item:hover,
+.collection-item.active {
+  background: #34305a;
+  border-color: #7665e8;
+  color: #ffffff;
+}
+
+.collection-count {
+  margin-left: auto;
+  color: #aaa1ff;
+  font-size: 12px;
+}
+
+.document-card {
+  margin-bottom: 12px;
+  padding: 14px;
+  background: #15192a;
+  border: 1px solid #343951;
+  border-radius: 9px;
+  overflow-x: auto;
+}
+
+.document-card pre {
+  margin: 0;
+  color: #a9e6c0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 650px) {
+  .data-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .data-panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* Day 16 - Document Table Styling */
+
+.document-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.document-heading h3 {
+  margin: 0;
+}
+
+.document-heading span {
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: #34305a;
+  color: #b5aaff;
+  font-size: 12px;
+}
+
+.document-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+}
+
+.document-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  min-width: 400px;
+}
+
+.document-table th {
+  padding: 14px;
+  background: #292d49;
+  color: #b5aaff;
+  font-size: 13px;
+  text-transform: capitalize;
+  border-bottom: 1px solid #414662;
+}
+
+.document-table td {
+  padding: 14px;
+  color: #d5d8e8;
+  font-size: 13px;
+  border-bottom: 1px solid #343951;
+}
+
+.document-table tbody tr:hover {
+  background: #292d49;
+}
+
+.document-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+@media (max-width: 650px) {
+  .document-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+

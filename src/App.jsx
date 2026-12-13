@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';import './App.css';
 import MonacoEditor from './components/MonacoPythonEditor';
 import MetricsChart from './components/MetricsChart';
+import DataPanel from './components/DataPanel';
 
 const metricData = [
   {
@@ -287,6 +288,7 @@ int main() {
 
   return (
     <div className="app-container">
+      <DataPanel />
       <section className="metrics-section">
   <div className="metrics-heading">
     <h2>Performance Overview</h2>
