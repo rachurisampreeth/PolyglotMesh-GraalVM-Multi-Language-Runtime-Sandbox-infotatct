@@ -1,0 +1,16 @@
+{
+  "products": [
+    {"id": "p1", "name": "Laptop", "price": 55000, "stock": 10},
+    {"id": "p2", "name": "Keyboard", "price": 1500, "stock": 30},
+    {"id": "p3", "name": "Mouse", "price": 800, "stock": 50}
+  ],
+  "orders": [
+    {"id": "o1", "productId": "p2", "quantity": 2, "status": "COMPLETED"}
+  ],
+  "pricingTest": {
+    "productId": "p2",
+    "quantity": 2,
+    "discountPercent": 10,
+    "expectedPayable": 2700
+  }
+}
