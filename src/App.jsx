@@ -92,6 +92,23 @@ int main() {
   const [javaCode, setJavaCode] = useState(defaultCode.java);
   const [jsCode, setJsCode] = useState(defaultCode.javascript);
   const [cCode, setCCode] = useState(defaultCode.c);
+
+const [savedScripts, setSavedScripts] = useState(() => {
+  try {
+    return JSON.parse(
+      localStorage.getItem('polyglotmesh-saved-scripts')
+    ) || [];
+  } catch {
+    return [];
+  }
+});
+
+useEffect(() => {
+  localStorage.setItem(
+    'polyglotmesh-saved-scripts',
+    JSON.stringify(savedScripts)
+  );
+}, [savedScripts]);
   useEffect(() => {
   const intervalId = setInterval(() => {
 
@@ -137,6 +154,45 @@ int main() {
         setPythonCode(value);
     }
   };
+  const saveScript = () => {
+  const scriptName = prompt('Enter a name for this script:');
+
+  if (!scriptName || !scriptName.trim()) return;
+
+  const newScript = {
+    id: Date.now(),
+    name: scriptName.trim(),
+    language: activeLang,
+    code: getCode()
+  };
+
+  setSavedScripts((prev) => [...prev, newScript]);
+
+  alert('Script saved successfully!');
+};
+const loadScript = (script) => {
+  alert("Load button clicked!");
+  setActiveLang(script.language);
+
+  switch (script.language) {
+    case 'java':
+      setJavaCode(script.code);
+      break;
+    case 'javascript':
+      setJsCode(script.code);
+      break;
+    case 'c':
+      setCCode(script.code);
+      break;
+    default:
+      setPythonCode(script.code);
+  }
+};
+const deleteScript = (id) => {
+  setSavedScripts((prev) =>
+    prev.filter((script) => script.id !== id)
+  );
+};
 
   const renameTab = () => {
     const newName = prompt('Enter new tab name:');
@@ -333,7 +389,47 @@ int main() {
           Frontend Demo
         </div>
       </header>
+       <section className="saved-scripts-panel">
+  <div className="saved-scripts-heading">
+    <div>
+      <h2>Saved Scripts</h2>
+      <p>Save and load your code snippets</p>
+    </div>
 
+    <button className="save-script-button" onClick={saveScript}>
+      + Save Script
+    </button>
+  </div>
+
+  {savedScripts.length === 0 ? (
+    <p className="empty-scripts">
+      No saved scripts yet. Save your first script!
+    </p>
+  ) : (
+    <div className="saved-scripts-list">
+      {savedScripts.map((script) => (
+        <div className="saved-script-item" key={script.id}>
+          <button
+            className="load-script-button"
+            onClick={() => loadScript(script)}
+          >
+            <strong>{script.name}</strong>
+            <span>
+              {languageNames[script.language] || script.language}
+            </span>
+          </button>
+
+          <button
+            className="delete-script-button"
+            onClick={() => deleteScript(script.id)}
+          >
+            Delete
+          </button>
+        </div>
+      ))}
+    </div>
+  )}
+</section>
       <main className="workspace">
 
         <section className="editor-panel">
@@ -375,10 +471,11 @@ int main() {
 
           <div className="monaco-wrapper">
             <MonacoEditor
-              language={activeLang}
-              code={getCode()}
-              onChange={setCode}
-            />
+        key={activeLang}
+        language={activeLang}
+        code={getCode()}
+        onChange={setCode}
+        />
           </div>
 
           <div className="editor-footer">
