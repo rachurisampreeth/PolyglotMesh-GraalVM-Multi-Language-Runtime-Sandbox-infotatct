@@ -958,3 +958,26 @@ button:disabled {
     align-items: flex-start;
   }
 }
+/* Search Scripts */
+.search-scripts-input {
+  padding: 10px 14px;
+  border: 1px solid #30354d;
+  border-radius: 8px;
+  background: #1e2236;
+  color: #fff;
+  outline: none;
+  width: 220px;
+}
+
+.search-scripts-input:focus {
+  border-color: #7665e8;
+}
+
+.clear-search-button {
+  padding: 9px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #3a2029;
+  color: #ffb4bd;
+  cursor: pointer;
+}

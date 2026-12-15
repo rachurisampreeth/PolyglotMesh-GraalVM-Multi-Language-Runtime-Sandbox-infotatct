@@ -102,6 +102,7 @@ const [savedScripts, setSavedScripts] = useState(() => {
     return [];
   }
 });
+const [searchScript, setSearchScript] = useState('');
 
 useEffect(() => {
   localStorage.setItem(
@@ -399,6 +400,22 @@ const deleteScript = (id) => {
     <button className="save-script-button" onClick={saveScript}>
       + Save Script
     </button>
+    <input
+  type="text"
+  placeholder="Search saved scripts..."
+  value={searchScript}
+  onChange={(e) => setSearchScript(e.target.value)}
+  className="search-scripts-input"
+/>
+{searchScript && (
+  <button
+    type="button"
+    onClick={() => setSearchScript('')}
+    className="clear-search-button"
+  >
+    Clear
+  </button>
+)}
   </div>
 
   {savedScripts.length === 0 ? (
@@ -407,7 +424,11 @@ const deleteScript = (id) => {
     </p>
   ) : (
     <div className="saved-scripts-list">
-      {savedScripts.map((script) => (
+      {savedScripts
+  .filter((script) =>
+    script.name.toLowerCase().includes(searchScript.toLowerCase())
+  )
+  .map((script) => (
         <div className="saved-script-item" key={script.id}>
           <button
             className="load-script-button"
