@@ -13,19 +13,24 @@ public class ComparisonService {
     private final List<ExecutionAdapter> adapters;
 
     public ComparisonService(List<ExecutionAdapter> adapters) {
-
         this.adapters = List.copyOf(adapters);
     }
 
     public CompareResponse compare(CompareRequest request) {
 
-        if (request == null ||
-                request.execution() == null ||
-                request.iterations() < 1 ||
-                request.iterations() > 10) {
+        if (request == null
+                || request.execution() == null
+                || request.iterations() < 1
+                || request.iterations() > 10) {
 
             throw new IllegalArgumentException(
-                "execution is required; iterations must be 1..10"
+                    "execution is required; iterations must be 1..10"
+            );
+        }
+
+        if (adapters.isEmpty()) {
+            throw new IllegalStateException(
+                    "No execution adapters are configured"
             );
         }
 
@@ -38,11 +43,10 @@ public class ComparisonService {
             for (int i = 0; i < request.iterations(); i++) {
 
                 long start = System.nanoTime();
-
                 adapter.invoke(request.execution());
 
                 double elapsed =
-                    (System.nanoTime() - start) / 1_000_000.0;
+                        (System.nanoTime() - start) / 1_000_000.0;
 
                 samples.add(elapsed);
             }
@@ -62,8 +66,7 @@ public class ComparisonService {
                     .average()
                     .orElse(0);
 
-            metrics.add(
-                new AdapterMetric(
+            metrics.add(new AdapterMetric(
                     adapter.name(),
                     adapter.measurementType(),
                     samples.size(),
@@ -72,19 +75,17 @@ public class ComparisonService {
                     max,
                     List.copyOf(samples),
                     adapter.note()
-                )
-            );
+            ));
         }
 
         return new CompareResponse(
-            List.copyOf(metrics),
-
-            "Illustrative comparison only: GraalVM executes guest code, "
-            + "while mock REST only echoes input. "
-            + "The workloads differ, so these numbers cannot establish "
-            + "a performance advantage. "
-            + "JVM memory deltas are not compared because "
-            + "they are process-wide and noisy."
+                List.copyOf(metrics),
+                "Illustrative comparison only: GraalVM executes guest code, "
+                        + "while mock REST only echoes input. "
+                        + "The workloads differ, so these numbers cannot establish "
+                        + "a performance advantage. "
+                        + "JVM memory deltas are not compared because "
+                        + "they are process-wide and noisy."
         );
     }
 }

@@ -2,6 +2,7 @@ package com.polyglotmesh.api;
 
 import com.polyglotmesh.comparison.ComparisonModels.*;
 import com.polyglotmesh.comparison.ComparisonService;
+import com.polyglotmesh.comparison.ComparisonHistory;
 
 import jakarta.validation.Valid;
 
@@ -18,20 +19,39 @@ import java.util.Map;
 public class ComparisonController {
 
     private final ComparisonService comparisonService;
+    private final ComparisonHistory comparisonHistory;
 
     public ComparisonController(
-            ComparisonService comparisonService) {
+            ComparisonService comparisonService,
+            ComparisonHistory comparisonHistory) {
 
         this.comparisonService = comparisonService;
+        this.comparisonHistory = comparisonHistory;
     }
 
     @PostMapping("/compare-metrics")
     public Mono<CompareResponse> compare(
             @Valid @RequestBody CompareRequest request) {
 
-        return Mono.fromCallable(
-                () -> comparisonService.compare(request)
-        ).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> {
+            CompareResponse response = comparisonService.compare(request);
+            comparisonHistory.add(response);
+            return response;
+        }).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    @GetMapping("/metrics/history")
+    public Mono<?> history(
+            @RequestParam(defaultValue = "10") int limit) {
+
+        return Mono.fromCallable(() -> {
+            if (limit < 1 || limit > 50) {
+                throw new IllegalArgumentException(
+                    "limit must be between 1 and 50"
+                );
+            }
+            return comparisonHistory.getLatest(limit);
+        }).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/mock-rest/execute")
