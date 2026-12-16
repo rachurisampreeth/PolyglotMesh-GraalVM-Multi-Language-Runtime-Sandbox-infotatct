@@ -703,6 +703,7 @@ button:disabled {
 .data-panel-heading h2 {
   margin: 0 0 6px;
   font-size: 22px;
+  color: #ffffff;
 }
 
 .data-panel-heading p {
@@ -787,12 +788,29 @@ button:disabled {
 
 @media (max-width: 650px) {
   .data-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .collection-list,
+  .document-list {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .data-panel {
+    padding: 16px;
   }
 
   .data-panel-heading {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .document-table-wrapper {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
   }
 }
 
@@ -878,12 +896,11 @@ button:disabled {
   gap: 15px;
   margin-bottom: 16px;
 }
-
 .saved-scripts-heading h2 {
   margin: 0 0 6px;
   font-size: 20px;
+  color: #ffffff;
 }
-
 .saved-scripts-heading p {
   margin: 0;
   color: #a0a5bd;
