@@ -55,4 +55,75 @@ class DataControllerTest {
                 .jsonPath("$[3].id").isEqualTo(104)
                 .jsonPath("$[3].status").isEqualTo("PENDING");
     }
+
+    @Test
+    void filtersProductsByName() {
+        when(dataStore.getProducts())
+                .thenReturn(new MockDataStore().getProducts());
+
+        webTestClient.get()
+                .uri("/api/data/products?name=smart")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(1)
+                .jsonPath("$[0].name").isEqualTo("Smartphone");
+    }
+
+    @Test
+    void filtersProductsByCategory() {
+        when(dataStore.getProducts())
+                .thenReturn(new MockDataStore().getProducts());
+
+        webTestClient.get()
+                .uri("/api/data/products?category=Electronics")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(2)
+                .jsonPath("$[0].name").isEqualTo("Laptop");
+    }
+
+    @Test
+    void filtersProductsByNameAndCategory() {
+        when(dataStore.getProducts())
+                .thenReturn(new MockDataStore().getProducts());
+
+        webTestClient.get()
+                .uri("/api/data/products?name=phone&category=Electronics")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(1)
+                .jsonPath("$[0].name").isEqualTo("Smartphone");
+    }
+
+    @Test
+    void returnsEmptyListWhenNoProductMatches() {
+        when(dataStore.getProducts())
+                .thenReturn(new MockDataStore().getProducts());
+
+        webTestClient.get()
+                .uri("/api/data/products?name=Tablet")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .json("[]");
+    }
+
+    @Test
+    void filtersOrdersByStatusIgnoringCase() {
+        when(dataStore.getOrders())
+                .thenReturn(new MockDataStore().getOrders());
+
+        webTestClient.get()
+                .uri("/api/data/orders?status=delivered")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(1)
+                .jsonPath("$[0].id").isEqualTo(101)
+                .jsonPath("$[0].status").isEqualTo("DELIVERED");
+    }
 }
+
