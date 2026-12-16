@@ -24,6 +24,7 @@ public class PolyglotRunner {
     private final Engine engine;
     private final ThreadPoolExecutor pool;
     private final MongoMock db;
+    private final JavaSandbox javaSandbox = new JavaSandbox();
     private final int timeoutMs, outputLimit, codeLimit;
     private final long statementLimit;
 
@@ -55,14 +56,34 @@ public class PolyglotRunner {
         List<ExecutionStep> steps = new ArrayList<>();
         Evaluation evaluation;
         String language = request.language() == null ? "python" : request.language().trim().toLowerCase(Locale.ROOT);
-        if (!List.of("single", "audit", "pipeline").contains(mode))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "mode must be single, audit or pipeline");
+        if (!List.of("single", "audit", "pipeline", "audit-custom", "pipeline-custom").contains(mode))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "mode must be single, audit, pipeline, audit-custom or pipeline-custom");
         if (mode.equals("single")) {
-            if (!List.of("python", "javascript", "js").contains(language))
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only Python and JavaScript execute (Java tab is editor-only)");
+            if (!List.of("python", "javascript", "js", "java").contains(language))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "language must be python, javascript or java");
             requireCode(request.code());
-            evaluation = run(language.equals("python") ? "python" : "js", request.code(), request.input(), false, null);
+            if (language.equals("java")) {
+                Object stdin = request.input() == null ? "" : request.input().getOrDefault("stdin", "");
+                if (!(stdin instanceof String text))
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Java input.stdin must be a string");
+                long javaStart = System.nanoTime();
+                JavaSandbox.Outcome result = javaSandbox.execute(request.code(), text, outputLimit);
+                evaluation = new Evaluation(result.status(), result.output(), null, result.error(), List.of(), elapsed(javaStart));
+            } else {
+                evaluation = run(language.equals("python") ? "python" : "js", request.code(), request.input(), false, null);
+            }
             steps.add(new ExecutionStep(language, evaluation.status(), evaluation.result(), evaluation.elapsedMs()));
+        } else if (mode.equals("audit-custom")) {
+            requireCode(request.pythonCode());
+            Map<String, Object> audit = AuditMapProxy.validatedCopy(request.input());
+            Map<String, Object> before = AuditMapProxy.snapshot(audit);
+            evaluation = run("python", request.pythonCode(), Map.of(), true, audit);
+            if ("OK".equals(evaluation.status())) {
+                evaluation = evaluation.withResult(Map.of("before", before, "after", AuditMapProxy.snapshot(audit),
+                    "sameJavaMap", true, "serializedBetweenLanguages", false));
+            }
+            language = "python";
+            steps.add(new ExecutionStep("python", evaluation.status(), evaluation.result(), evaluation.elapsedMs()));
         } else if (mode.equals("audit")) {
             Map<String, Object> audit = new LinkedHashMap<>();
             audit.put("price", 1000);
@@ -76,6 +97,12 @@ public class PolyglotRunner {
             }
             steps.add(new ExecutionStep("python", evaluation.status(), evaluation.result(), evaluation.elapsedMs()));
         } else {
+            boolean custom = mode.equals("pipeline-custom");
+            if (custom) {
+                requireCode(request.pythonCode());
+                requireCode(request.javascriptCode());
+            }
+            long lookupStart = System.nanoTime();
             Map<String, Object> input = request.input() == null ? Map.of() : request.input();
             String productId = String.valueOf(input.getOrDefault("productId", "p2"));
             Map<String, Object> product;
@@ -83,39 +110,58 @@ public class PolyglotRunner {
             catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage()); }
             int quantity = requiredInt(input.getOrDefault("quantity", 2));
             double discount = requiredDouble(input.getOrDefault("discountPercent", 10));
-            if (quantity < 1 || quantity > 10000 || discount < 0 || discount > 100)
+            if (quantity < 1 || quantity > 10000 || !Double.isFinite(discount) || discount < 0 || discount > 100)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid quantity or discountPercent");
             double basePrice = ((Number) product.get("price")).doubleValue();
+            if (custom) steps.add(new ExecutionStep("java-data", "OK", product, elapsed(lookupStart)));
             // Java pulls data, Python performs pricing, Java validates numeric result, JS validates stock.
             String python = request.pythonCode() == null || request.pythonCode().isBlank()
                 ? "result = round(" + basePrice + " * " + quantity + " * (1 - " + discount + " / 100), 2)"
                 : request.pythonCode();
             requireCode(python);
             Evaluation py = run("python", python, Map.of("basePrice", basePrice, "quantity", quantity,
-                "discountPercent", discount), false, null);
-            steps.add(new ExecutionStep("python", py.status(), py.result(), py.elapsedMs()));
+                "discountPercent", discount), custom, null);
+            Object stepPrice = py.result() instanceof Number n && !Double.isFinite(n.doubleValue()) ? null : py.result();
+            steps.add(new ExecutionStep("python", py.status(), stepPrice, py.elapsedMs()));
             if (!"OK".equals(py.status())) evaluation = py;
             else {
                 double expected = PricingMath.calculate(basePrice, quantity, discount);
-                // Validate that the guest output matches the Java business formula before continuing.
+                // Demo checks the original business formula; custom mode accepts bounded, cent-precision prices.
+                long validationStart = System.nanoTime();
                 double fromPython;
                 try { fromPython = Double.parseDouble(String.valueOf(py.result())); }
-                catch (Exception ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Python must assign numeric 'result'"); }
-                if (Math.abs(expected - fromPython) > 0.011) {
-                    evaluation = new Evaluation("ERROR", py.output(), null, "Python price failed Java validation", List.of(), py.elapsedMs());
+                catch (NumberFormatException ex) { fromPython = Double.NaN; }
+                boolean validPrice = Double.isFinite(fromPython) && fromPython >= 0
+                    && (custom ? py.result() instanceof Number && fromPython <= 1_000_000_000_000d
+                               && java.math.BigDecimal.valueOf(fromPython).stripTrailingZeros().scale() <= 2
+                               : Math.abs(expected - fromPython) <= 0.011);
+                if (custom) steps.add(new ExecutionStep("java-price-check", validPrice ? "OK" : "ERROR",
+                    validPrice ? fromPython : null, elapsed(validationStart)));
+                if (!validPrice) {
+                    String message = custom ? "Python result must be a finite numeric price between 0 and 1e12, with at most two decimal places"
+                        : "Python price failed Java validation";
+                    evaluation = new Evaluation("ERROR", py.output(), null, message, List.of(), py.elapsedMs());
                 } else {
                     String javascript = request.javascriptCode() == null || request.javascriptCode().isBlank()
                         ? "result = (" + quantity + " <= " + product.get("stock") + ") && (" + fromPython + " >= 0);"
                         : request.javascriptCode();
                     requireCode(javascript);
                     Evaluation js = run("js", javascript, Map.of("stock", product.get("stock"), "quantity", quantity,
-                        "finalPrice", fromPython), false, null);
+                        "finalPrice", fromPython), custom, null);
+                    if ("OK".equals(js.status()) && (custom ? !(js.result() instanceof Boolean) : js.result() == null)) {
+                        js = new Evaluation("ERROR", js.output(), null, "JavaScript must assign boolean 'result'", List.of(), js.elapsedMs());
+                    }
                     steps.add(new ExecutionStep("javascript", js.status(), js.result(), js.elapsedMs()));
                     evaluation = "OK".equals(js.status())
                         ? new Evaluation("OK", py.output() + js.output(),
-                            Map.of("product", product, "price", fromPython, "javascriptValid", js.result()), "", List.of(),
+                            (custom ? Map.of("product", product, "price", fromPython, "javascriptValid", js.result(),
+                                "stockAvailable", quantity <= ((Number) product.get("stock")).intValue(),
+                                "approved", Boolean.TRUE.equals(js.result()) && quantity <= ((Number) product.get("stock")).intValue(),
+                                "priceValidation", "numeric-range-and-precision")
+                                : Map.of("product", product, "price", fromPython, "javascriptValid", js.result())), "", List.of(),
                             py.elapsedMs() + js.elapsedMs())
-                        : js;
+                        : new Evaluation(js.status(), py.output() + js.output(), js.result(), js.error(), js.stack(),
+                            py.elapsedMs() + js.elapsedMs());
                 }
             }
             language = "python+javascript";
@@ -146,7 +192,7 @@ public class PolyglotRunner {
     }
 
     private Evaluation run(String language, String code, Map<String, Object> input,
-                           boolean ignored, Map<String, Object> auditMap) {
+                           boolean customInterop, Map<String, Object> auditMap) {
         long start = System.nanoTime();
         AtomicReference<Context> running = new AtomicReference<>();
         CappedStream stdout = new CappedStream(outputLimit);
@@ -173,17 +219,21 @@ public class PolyglotRunner {
                         .build()) {
                         running.set(context);
                         Value bindings = context.getBindings(language);
-                        bindings.putMember("input", GuestValues.wrap(input == null ? Map.of() : input));
+                        // Custom JavaScript receives a property-style proxy, never a host object.
+                        bindings.putMember("input", customInterop && language.equals("js")
+                            ? org.graalvm.polyglot.proxy.ProxyObject.fromMap(new LinkedHashMap<>(input))
+                            : GuestValues.wrap(input == null ? Map.of() : input));
                         bindings.putMember("db", db.guestProxy());
-                        if (auditMap != null) bindings.putMember("audit", org.graalvm.polyglot.proxy.ProxyHashMap.from((Map) auditMap));
+                        if (auditMap != null) bindings.putMember("audit", customInterop
+                            ? new AuditMapProxy(auditMap) : org.graalvm.polyglot.proxy.ProxyHashMap.from((Map) auditMap));
                         Value evaluated = context.eval(language, code);
 
 Value result = bindings.hasMember("result")
         ? bindings.getMember("result")
-        : evaluated;
+        : customInterop ? null : evaluated;
 
 // Convert guest values before closing the context.
-if (auditMap != null) {
+if (auditMap != null && !customInterop) {
     auditMap.replaceAll((key, value) ->
         value instanceof Value guestValue
             ? unwrap(guestValue)
@@ -191,7 +241,7 @@ if (auditMap != null) {
     );
 }
 
-Object javaResult = unwrap(result);
+Object javaResult = customInterop && auditMap != null ? null : unwrap(result);
 
 return new Evaluation(
     "OK",

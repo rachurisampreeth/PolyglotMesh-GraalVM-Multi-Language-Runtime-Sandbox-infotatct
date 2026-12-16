@@ -1,6 +1,7 @@
 package com.polyglotmesh;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
@@ -15,8 +16,27 @@ class ApiIntegrationTest {
     @Test void healthReturnsUp() { client.get().uri("/api/health").exchange().expectStatus().isOk().expectBody().jsonPath("$.status").isEqualTo("UP"); }
     @Test void invalidLanguageReturns400() {
         client.post().uri("/api/execute").contentType(MediaType.APPLICATION_JSON)
-            .bodyValue("{\"mode\":\"single\",\"language\":\"java\",\"code\":\"System.out.println(1);\"}")
+            .bodyValue("{\"mode\":\"single\",\"language\":\"ruby\",\"code\":\"puts 1\"}")
             .exchange().expectStatus().isBadRequest();
+    }
+    @Test void javaLanguageIsAdvertised() {
+        client.get().uri("/api/health").exchange().expectStatus().isOk().expectBody()
+            .jsonPath("$.languages[2]").isEqualTo("java");
+    }
+    @Test void javaRejectsNonStringStdin() {
+        client.post().uri("/api/execute").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("{\"mode\":\"single\",\"language\":\"java\",\"code\":\"class Main {}\",\"input\":{\"stdin\":42}}")
+            .exchange().expectStatus().isBadRequest();
+    }
+    @Test @EnabledIfEnvironmentVariable(named = "POLYGLOTMESH_TEST_DOCKER", matches = "1")
+    void javaExecutionReturnsConsoleAndStep() {
+        client.post().uri("/api/execute").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(java.util.Map.of("mode", "single", "language", "java", "code",
+                "class Main { public static void main(String[] args) { System.out.println(42); } }"))
+            .exchange().expectStatus().isOk().expectBody()
+            .jsonPath("$.status").isEqualTo("OK")
+            .jsonPath("$.output").isEqualTo("42\n")
+            .jsonPath("$.steps[0].language").isEqualTo("java");
     }
     @Test void dataCollectionsAvailable() { client.get().uri("/api/data/products").exchange().expectStatus().isOk().expectBody().jsonPath("$[0].id").exists(); }
     @Test void mockPriceComputesFormula() {

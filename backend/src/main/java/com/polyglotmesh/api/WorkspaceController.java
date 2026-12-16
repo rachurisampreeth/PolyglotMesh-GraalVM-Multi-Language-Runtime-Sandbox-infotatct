@@ -46,7 +46,8 @@ public class WorkspaceController {
     }
     @GetMapping("/api/health")
     public Map<String, Object> health() {
-        return Map.of("status", "UP", "service", "PolyglotMesh", "languages", List.of("python", "javascript"),
+        return Map.of("status", "UP", "service", "PolyglotMesh", "languages", List.of("python", "javascript", "java"),
+            "javaRuntime", "docker-required",
             "security", "local-educational-demo", "timestamp", Instant.now().toString());
     }
     @PostMapping("/api/execute")
@@ -73,6 +74,7 @@ public class WorkspaceController {
         return List.of(
             Map.of("id", "hello-python", "title", "Python Hello", "language", "python", "code", "print('Hello from GraalPy')"),
             Map.of("id", "hello-js", "title", "JS Hello", "language", "javascript", "code", "print('Hello from GraalJS');"),
+            Map.of("id", "hello-java", "title", "Java Hello", "language", "java", "code", "public class Main { public static void main(String[] args) { System.out.println(\"Hello from Java\"); } }"),
             Map.of("id", "math-python", "title", "Python Math", "language", "python", "code", "result = sum([1,2,3,4])"),
             Map.of("id", "mongo-python", "title", "MongoMock Find", "language", "python", "code", "items = db.find('products')\nresult = len(items)"),
             Map.of("id", "timeout-python", "title", "Timeout", "language", "python", "code", "while True:\n    pass"));

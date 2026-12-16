@@ -1,170 +1,1458 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor from '@monaco-editor/react';
-import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
+import {
+  Bar,
+  BarChart,
+  ResponsiveContainer,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  Legend
+} from 'recharts';
 import { api, post, put, del } from './api';
 
 const starter = [
-  { id: 'py', name: 'main.py', language: 'python', code: "print('Hello, Python!')\nresult = 5 + 7" },
-  { id: 'js', name: 'main.js', language: 'javascript', code: "print('Hello, JavaScript!');\nresult = [2, 4, 6].reduce((a,b) => a+b, 0);" },
-  { id: 'java', name: 'Example.java', language: 'java', code: '// Java syntax tab is editor-only.\npublic class Example { public static void main(String[] args) { System.out.println("Hello"); } }' },
+  {
+    id: 'py',
+    name: 'main.py',
+    language: 'python',
+    code: "print('Hello, Python!')\nresult = 5 + 7"
+  },
+  {
+    id: 'js',
+    name: 'main.js',
+    language: 'javascript',
+    code: "print('Hello, JavaScript!');\nresult = [2, 4, 6].reduce((a,b) => a+b, 0);"
+  },
+  {
+    id: 'java',
+    name: 'main.java',
+    language: 'java',
+    code: 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello from Java!");\n    }\n}'
+  }
 ];
-const loadTabs = () => { try { const x = JSON.parse(localStorage.getItem('polyglotmesh.tabs')); return Array.isArray(x) && x.length ? x : starter; } catch { return starter; } };
-const languageLabel = { python: 'Python', javascript: 'JavaScript', java: 'Java' };
-const statusIcon = { OK: '✓', ERROR: '!', TIMEOUT: '⏱', SANDBOX_VIOLATION: '⛨' };
-const fmt = (v) => typeof v === 'number' ? v.toFixed(2) : '—';
+
+const loadTabs = () => {
+  try {
+    const x = JSON.parse(localStorage.getItem('polyglotmesh.tabs'));
+    return Array.isArray(x) && x.length
+      ? x.map(tab => tab.language === 'java' && tab.name === 'Example.java'
+        ? { ...tab, name: 'main.java' }
+        : tab)
+      : starter;
+  } catch {
+    return starter;
+  }
+};
+
+const languageLabel = {
+  python: 'Python',
+  javascript: 'JavaScript',
+  java: 'Java'
+};
+
+const defaultPricingInput = '{"productId":"p2","quantity":2,"discountPercent":10}';
+const defaultAuditMap = JSON.stringify({ price: 1500, quantity: 4, discount: 10 }, null, 2);
+const defaultAuditCode = `audit["total"] = audit["price"] * audit["quantity"]
+audit["payable"] = round(audit["total"] * (1 - audit["discount"] / 100), 2)
+print("Updated shared Java map")`;
+const defaultPythonPricing = `subtotal = input["basePrice"] * input["quantity"]
+result = round(subtotal * (1 - input["discountPercent"] / 100), 2)`;
+const defaultJsValidation = `result = input.quantity <= input.stock && input.finalPrice >= 0;`;
+const emptyRun = { response: null, failure: '', showStack: false };
+
+const statusIcon = {
+  OK: '✓',
+  ERROR: '!',
+  TIMEOUT: '⏱',
+  SANDBOX_VIOLATION: '⛨'
+};
+
+const fmt = (v) =>
+  typeof v === 'number' ? v.toFixed(2) : '—';
+
+// Decorative icons use one consistent stroke style throughout the workspace.
+function NavIcon({ name }) {
+  const shapes = {
+    studio: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m9 9-3 3 3 3m6-6 3 3-3 3"/></>,
+    metrics: <><path d="M4 19V5m0 14h16M8 15v-4m5 4V7m5 8V9"/></>,
+    data: <><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></>,
+    library: <><path d="M6 4h9l4 4v12H6zM15 4v5h4M9 12h7m-7 4h7"/></>,
+    audit: <><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="13" width="7" height="7" rx="1"/><path d="M7 11v6h7m3-4V7h-7"/></>,
+    pipeline: <><rect x="2" y="9" width="5" height="6" rx="1"/><rect x="10" y="9" width="5" height="6" rx="1"/><rect x="18" y="9" width="4" height="6" rx="1"/><path d="M7 12h3m5 0h3"/></>
+  };
+  return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shapes[name]}</svg>;
+}
+
+function defineEditorTheme(monaco) {
+  monaco.editor.defineTheme('mesh-runtime', {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: '9AAEBE' },
+      { token: 'keyword', foreground: '8BB8FF' },
+      { token: 'string', foreground: 'B5DBA5' },
+      { token: 'number', foreground: 'F2C28A' }
+    ],
+    colors: {
+      'editor.background': '#15212e',
+      'editor.foreground': '#e0e8f2',
+      'editorLineNumber.foreground': '#8194a8',
+      'editorLineNumber.activeForeground': '#d5e3f2',
+      'editorCursor.foreground': '#a5c9ff',
+      'editor.lineHighlightBackground': '#1d2d3d',
+      'editor.lineHighlightBorder': '#00000000',
+      'editor.selectionBackground': '#365b86',
+      'editor.inactiveSelectionBackground': '#2b425a',
+      'editorIndentGuide.background1': '#314354',
+      'editorIndentGuide.activeBackground1': '#647b93',
+      'editorGutter.background': '#15212e',
+      'editorWidget.background': '#203244',
+      'editorWidget.border': '#43586b'
+    }
+  });
+}
 
 function Metric({ caption, value, hint }) {
-  return <div className="metric"><div className="metric-label">{caption}</div><div className="metric-value">{value}</div><div className="metric-hint">{hint}</div></div>;
+  return (
+    <div className="metric">
+      <div className="metric-label">{caption}</div>
+      <div className="metric-value">{value}</div>
+      <div className="metric-hint">{hint}</div>
+    </div>
+  );
 }
-function CodePanel({ tabs, activeId, setActiveId, updateCode, addTab, renameTab, removeTab, editorRef }) {
+
+function CodePanel({
+  tabs,
+  activeId,
+  setActiveId,
+  updateCode,
+  addTab,
+  renameTab,
+  removeTab,
+  editorRef
+}) {
   const active = tabs.find(t => t.id === activeId) || tabs[0];
-  return <section className="pane editor-pane">
-    <div className="pane-bar"><span className="pane-heading">CODE WORKSPACE</span><div className="pane-actions"><button onClick={renameTab} title="Rename tab">Rename</button><button onClick={removeTab} title="Close tab">×</button><button className="plus" onClick={addTab} title="New tab">＋ New</button></div></div>
-    <div className="tabs" role="tablist" aria-label="Editor tabs">{tabs.map(t => <button key={t.id} role="tab" aria-selected={t.id === activeId} className={`tab ${t.id === activeId ? 'active' : ''}`} onClick={() => setActiveId(t.id)}><span className={`lang-dot ${t.language}`}></span>{t.name}</button>)}</div>
-    <div className="editor-mount"><Editor path={active.name + active.id} language={active.language} theme="vs-dark" value={active.code} onChange={v => updateCode(v || '')} onMount={editor => { editorRef.current = editor; }} options={{ minimap: { enabled: false }, fontSize: 14, automaticLayout: true, wordWrap: 'on', padding: { top: 18 }, scrollBeyondLastLine: false, fontFamily: "'Cascadia Code', Consolas, monospace" }} /></div>
-    <div className="editor-footer"><span>{languageLabel[active.language]} · UTF-8</span><span>Ctrl + Enter to run</span></div>
-  </section>;
+
+  return (
+    <section className="pane editor-pane">
+
+      <div className="pane-bar">
+        <span className="pane-heading">CODE WORKSPACE</span>
+
+        <div className="pane-actions">
+          <button onClick={renameTab} title="Rename tab">
+            Rename
+          </button>
+
+          <button onClick={removeTab} title="Close tab">
+            ×
+          </button>
+
+          <button
+            className="plus"
+            onClick={addTab}
+            title="New tab"
+          >
+            ＋ New
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="tabs"
+        role="tablist"
+        aria-label="Editor tabs"
+      >
+        {tabs.map(t => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={t.id === activeId}
+            className={`tab ${t.id === activeId ? 'active' : ''}`}
+            onClick={() => setActiveId(t.id)}
+          >
+            <span className={`lang-dot ${t.language}`}></span>
+            {t.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="editor-mount">
+        <Editor
+          path={active.name + active.id}
+          language={active.language}
+          beforeMount={defineEditorTheme}
+          theme="mesh-runtime"
+          value={active.code}
+          onChange={v => updateCode(v || '')}
+          onMount={editor => {
+            editorRef.current = editor;
+          }}
+          options={{
+            minimap: { enabled: false },
+            fontSize: 14,
+            lineHeight: 24,
+            automaticLayout: true,
+            wordWrap: 'on',
+            padding: { top: 16, bottom: 16 },
+            scrollBeyondLastLine: false,
+            fontFamily: "'Cascadia Code', Consolas, monospace"
+          }}
+        />
+      </div>
+
+      <div className="editor-footer">
+        <span>{languageLabel[active.language]} · UTF-8</span>
+        <span>Ctrl + Enter to run</span>
+      </div>
+
+    </section>
+  );
 }
-function ConsolePanel({ response, running, failure, setShowStack, showStack }) {
-  const status = response?.status;
-  return <section className="pane console-pane"><div className="pane-bar"><span className="pane-heading">CONSOLE OUTPUT</span><span className={`status ${status ? status.toLowerCase() : 'idle'}`}>{status ? `${statusIcon[status] || '•'} ${status}` : '● Ready'}</span></div>
-    <div className="console-body" aria-live="polite">{running ? <div className="info"><span className="spinner"/> Running your code…</div> : failure ? <pre className="error-text">{failure}</pre> : !response ? <div className="empty-panel">Run your first snippet to see its output here.<br/><small>Python and JavaScript execute in isolated GraalVM contexts.</small></div> : <>
-      {!!response.output && <pre className="stdout">{response.output}</pre>}
-      {response.result !== null && response.result !== undefined && <div className="result-line"><span>result</span><pre>{typeof response.result === 'object' ? JSON.stringify(response.result, null, 2) : String(response.result)}</pre></div>}
-      {response.error && <div className="error-box"><strong>{response.error}</strong>{response.stack?.length > 0 && <><button onClick={() => setShowStack(!showStack)}>{showStack ? 'Hide' : 'Show'} guest stack trace ▾</button>{showStack && <pre>{response.stack.join('\n')}</pre>}</>}</div>}
-      {!!response.steps?.length && <div className="execution-steps"><b>Execution steps</b>{response.steps.map((s,i) => <div key={i}>{s.language} <span>{s.status} · {s.elapsedMs}ms</span></div>)}</div>}
-      <div className="runtime-meta">Execution time: {response.elapsedMs} ms</div>
-    </>}</div>
-  </section>;
+
+function ConsolePanel({
+  response,
+  running,
+  failure,
+  setShowStack,
+  showStack,
+  emptyMessage
+}) {
+  const status = running ? 'RUNNING' : failure ? 'ERROR' : response?.status;
+
+  return (
+    <section className="pane console-pane">
+
+      <div className="pane-bar">
+        <span className="pane-heading">CONSOLE OUTPUT</span>
+
+        <span
+          className={`status ${
+            status ? status.toLowerCase() : 'idle'
+          }`}
+        >
+          {status
+            ? `${statusIcon[status] || '•'} ${status}`
+            : '● Ready'}
+        </span>
+      </div>
+
+      <div className="console-body" aria-live="polite">
+
+        {running ? (
+
+          <div className="info">
+            <span className="spinner" />
+            Execution in progress…
+          </div>
+
+        ) : failure ? (
+
+          <pre className="error-text">{failure}</pre>
+
+        ) : !response ? (
+
+          <div className="empty-panel">
+            {emptyMessage || <>
+              Run your first snippet to see its output here.
+              <br />
+              <small>
+                Python and JavaScript use restricted GraalVM contexts; Java runs in a separate Docker container.
+              </small>
+            </>}
+          </div>
+
+        ) : (
+          <>
+
+            {!!response.output && (
+              <pre className="stdout">
+                {response.output}
+              </pre>
+            )}
+
+            {response.result !== null &&
+              response.result !== undefined && (
+
+                <div className="result-line">
+                  <span>result</span>
+
+                  <pre>
+                    {typeof response.result === 'object'
+                      ? JSON.stringify(response.result, null, 2)
+                      : String(response.result)}
+                  </pre>
+                </div>
+
+              )}
+
+            {response.error && (
+
+              <div className="error-box">
+                <strong>{response.error}</strong>
+
+                {response.stack?.length > 0 && (
+                  <>
+                    <button
+                      onClick={() => setShowStack(!showStack)}
+                    >
+                      {showStack ? 'Hide' : 'Show'} guest stack trace ▾
+                    </button>
+
+                    {showStack && (
+                      <pre>
+                        {response.stack.join('\n')}
+                      </pre>
+                    )}
+                  </>
+                )}
+              </div>
+
+            )}
+
+            {!!response.steps?.length && (
+
+              <div className="execution-steps">
+                <b>Execution steps</b>
+
+                {response.steps.map((s, i) => (
+                  <div key={i}>
+                    {s.language}
+                    <span>
+                      {s.status} · {s.elapsedMs}ms
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+            )}
+
+            <div className="runtime-meta">
+              Execution time: {response.elapsedMs} ms
+            </div>
+
+          </>
+        )}
+
+      </div>
+
+    </section>
+  );
 }
 
 export default function App() {
+
   const [tabs, setTabs] = useState(loadTabs);
-  const [activeId, setActiveId] = useState('py');
+  const [activeId, setActiveId] = useState(() => tabs.find(t => t.id === 'py')?.id || tabs[0].id);
   const [section, setSection] = useState('studio');
-  const [jsonInput, setJsonInput] = useState('{"productId":"p2","quantity":2,"discountPercent":10}');
-  const [response, setResponse] = useState(null);
-  const [running, setRunning] = useState(false);
-  const [failure, setFailure] = useState('');
+
+  const [jsonInput, setJsonInput] = useState(defaultPricingInput);
+  const [pricingInput, setPricingInput] = useState(defaultPricingInput);
+  const [auditCustom, setAuditCustom] = useState(false);
+  const [pipelineCustom, setPipelineCustom] = useState(false);
+  const [auditInput, setAuditInput] = useState(defaultAuditMap);
+  const [auditCode, setAuditCode] = useState(defaultAuditCode);
+  const [customPricingInput, setCustomPricingInput] = useState(defaultPricingInput);
+  const [pricingPython, setPricingPython] = useState(defaultPythonPricing);
+  const [pricingJs, setPricingJs] = useState(defaultJsValidation);
+
+  const [runs, setRuns] = useState({});
+  const [busyKey, setBusyKey] = useState(null);
   const [healthy, setHealthy] = useState(null);
-  const [showStack, setShowStack] = useState(false);
-  const [templates, setTemplates] = useState([]);
   const [snippets, setSnippets] = useState([]);
   const [loadedSnippet, setLoadedSnippet] = useState({});
+
   const [stats, setStats] = useState(null);
   const [history, setHistory] = useState([]);
+
   const [compareResult, setCompareResult] = useState(null);
   const [comparisonBusy, setComparisonBusy] = useState(false);
   const [comparisonIterations, setComparisonIterations] = useState(10);
+
   const [dataTab, setDataTab] = useState('products');
   const [records, setRecords] = useState([]);
   const [dataError, setDataError] = useState('');
-  const editorRef = useRef(null);
-  const active = tabs.find(t => t.id === activeId) || tabs[0];
 
-  useEffect(() => { localStorage.setItem('polyglotmesh.tabs', JSON.stringify(tabs)); }, [tabs]);
-  const fetchSnippets = useCallback(() => api('/api/snippets').then(setSnippets).catch(() => {}), []);
-  const refresh = useCallback(() => {
-    api('/api/health').then(() => setHealthy(true)).catch(() => setHealthy(false));
-    api('/api/metrics').then(setStats).catch(() => {});
-    api('/api/metrics/history').then(setHistory).catch(() => {});
-  }, []);
+  const editorRef = useRef(null);
+  const executionInFlight = useRef(false);
+
+  const active =
+    tabs.find(t => t.id === activeId) || tabs[0];
+  const custom = section === 'audit' ? auditCustom : section === 'pipeline' && pipelineCustom;
+  const mode = section === 'audit' || section === 'pipeline' ? `${section}${custom ? '-custom' : ''}` : 'single';
+  const runKey = mode === 'single' ? `tab:${active.id}` : mode;
+  const { response, failure, showStack } = runs[runKey] || emptyRun;
+  const running = busyKey === runKey;
+  const busy = busyKey !== null;
+
+  const setShowStack = value => setRuns(prev => ({
+    ...prev, [runKey]: { ...emptyRun, ...prev[runKey], showStack: value }
+  }));
+
   useEffect(() => {
-    refresh(); fetchSnippets();
-    api('/api/templates').then(setTemplates).catch(() => {});
+    localStorage.setItem(
+      'polyglotmesh.tabs',
+      JSON.stringify(tabs)
+    );
+  }, [tabs]);
+
+  const fetchSnippets = useCallback(
+    () => api('/api/snippets')
+      .then(setSnippets)
+      .catch(() => {}),
+    []
+  );
+
+  const refresh = useCallback(() => {
+    api('/api/health')
+      .then(() => setHealthy(true))
+      .catch(() => setHealthy(false));
+
+    api('/api/metrics')
+      .then(setStats)
+      .catch(() => {});
+
+    api('/api/metrics/history')
+      .then(setHistory)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    fetchSnippets();
+
     const timer = setInterval(refresh, 5000);
+
     return () => clearInterval(timer);
   }, [refresh, fetchSnippets]);
+
   useEffect(() => {
-    api(`/api/data/${dataTab}`).then(rows => { setRecords(rows); setDataError(''); }).catch(e => setDataError(e.message));
+    api(`/api/data/${dataTab}`)
+      .then(rows => {
+        setRecords(rows);
+        setDataError('');
+      })
+      .catch(e => setDataError(e.message));
   }, [dataTab, section]);
-  const updateCode = (code) => setTabs(prev => prev.map(t => t.id === activeId ? { ...t, code } : t));
-  const addTab = () => {
-    const language = prompt('Choose language: python, javascript or java', 'python');
-    if (!language || !['python', 'javascript', 'java'].includes(language.toLowerCase().trim())) return;
-    const lang = language.toLowerCase().trim();
-    const name = prompt('File name', lang === 'python' ? 'untitled.py' : lang === 'java' ? 'Untitled.java' : 'untitled.js');
-    if (!name) return;
-    const id = crypto.randomUUID();
-    setTabs(old => [...old, { id, name: name.slice(0, 70), language: lang, code: '' }]); setActiveId(id);
+
+  const updateCode = (code) => {
+    setTabs(prev =>
+      prev.map(t =>
+        t.id === activeId
+          ? { ...t, code }
+          : t
+      )
+    );
   };
-  const renameTab = () => { const name = prompt('New tab name', active.name); if (name) setTabs(old => old.map(t => t.id === activeId ? { ...t, name: name.slice(0, 70) } : t)); };
-  const removeTab = () => { if (tabs.length === 1) return; const next = tabs.filter(t => t.id !== activeId); setTabs(next); setActiveId(next[0].id); };
+
+  const openLanguage = language => {
+    const base = starter.find(t => t.language === language);
+    const existing = tabs.find(t => t.id === base.id && t.language === language)
+      || tabs.find(t => t.language === language);
+    if (existing) {
+      setActiveId(existing.id);
+    } else {
+      const tab = { ...base, id: crypto.randomUUID() };
+      setTabs(prev => [...prev, tab]);
+      setActiveId(tab.id);
+    }
+    setSection('studio');
+  };
+
+  const addTab = () => {
+    const language = prompt(
+      'Choose language: python, javascript or java',
+      'python'
+    );
+
+    if (
+      !language ||
+      !['python', 'javascript', 'java'].includes(
+        language.toLowerCase().trim()
+      )
+    ) {
+      return;
+    }
+
+    const lang = language.toLowerCase().trim();
+
+    const name = prompt(
+      'File name',
+      lang === 'python'
+        ? 'untitled.py'
+        : lang === 'java'
+          ? 'Untitled.java'
+          : 'untitled.js'
+    );
+
+    if (!name) return;
+
+    const id = crypto.randomUUID();
+
+    setTabs(old => [
+      ...old,
+      {
+        id,
+        name: name.slice(0, 70),
+        language: lang,
+        code: ''
+      }
+    ]);
+
+    setActiveId(id);
+  };
+
+  const renameTab = () => {
+    const name = prompt('New tab name', active.name);
+
+    if (name) {
+      setTabs(old =>
+        old.map(t =>
+          t.id === activeId
+            ? { ...t, name: name.slice(0, 70) }
+            : t
+        )
+      );
+    }
+  };
+
+  const removeTab = () => {
+    if (tabs.length === 1) return;
+
+    const next = tabs.filter(t => t.id !== activeId);
+
+    setTabs(next);
+    setActiveId(next[0].id);
+  };
+
   const run = useCallback(async (mode = 'single') => {
+    if (executionInFlight.current) return;
     const tab = tabs.find(t => t.id === activeId) || tabs[0];
-    if (mode === 'single' && tab.language === 'java') { setFailure('Java is available for editing and highlighting only. Use Python or JavaScript for execution.'); return; }
-    let input;
-    try { input = JSON.parse(jsonInput); if (!input || Array.isArray(input) || typeof input !== 'object') throw new Error('Must be an object'); }
-    catch (e) { setFailure(`Invalid JSON input: ${e.message}`); return; }
-    if (mode === 'single' && !tab.code.trim()) { setFailure('Enter some code before running.'); return; }
-    setRunning(true); setFailure(''); setResponse(null); setShowStack(false);
+    const key = mode === 'single' ? `tab:${tab.id}` : mode;
+    const writeResult = result => setRuns(prev => ({
+      ...prev, [key]: { ...emptyRun, ...result }
+    }));
+
+    let input = {};
+    if (mode !== 'audit') {
+      try {
+        input = JSON.parse(mode === 'pipeline' ? pricingInput : mode === 'pipeline-custom'
+          ? customPricingInput : mode === 'audit-custom' ? auditInput : jsonInput);
+        if (!input || Array.isArray(input) || typeof input !== 'object') {
+          throw new Error('Must be an object');
+        }
+      } catch (e) {
+        writeResult({ failure: `Invalid JSON input: ${e.message}` });
+        return;
+      }
+    }
+
+    if (mode === 'single' && !tab.code.trim()) {
+      writeResult({ failure: 'Enter some code before running.' });
+      return;
+    }
+
+    if ((mode === 'audit-custom' && !auditCode.trim()) ||
+        (mode === 'pipeline-custom' && (!pricingPython.trim() || !pricingJs.trim()))) {
+      writeResult({ failure: 'Enter code in each custom script before running.' });
+      return;
+    }
+    executionInFlight.current = true;
+    setBusyKey(key);
+    writeResult({});
     try {
-      const payload = mode === 'single' ? { mode, language: tab.language, code: tab.code, input } : { mode, input };
-      setResponse(await post('/api/execute', payload)); refresh();
-    } catch (e) { setFailure(e.message); setHealthy(false); }
-    finally { setRunning(false); }
-  }, [tabs, activeId, jsonInput, refresh]);
+      const payload = mode === 'single'
+        ? { mode, language: tab.language, code: tab.code, input }
+        : mode === 'audit-custom' ? { mode, input, pythonCode: auditCode }
+        : mode === 'pipeline-custom' ? { mode, input, pythonCode: pricingPython, javascriptCode: pricingJs }
+        : { mode, input };
+      writeResult({ response: await post('/api/execute', payload) });
+      refresh();
+    } catch (e) {
+      writeResult({ failure: e.message });
+      refresh();
+    } finally {
+      executionInFlight.current = false;
+      setBusyKey(null);
+    }
+  }, [tabs, activeId, jsonInput, pricingInput, auditInput, auditCode, customPricingInput, pricingPython, pricingJs, refresh]);
+
   useEffect(() => {
-    const keydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); } };
+    const keydown = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' &&
+          ['studio', 'audit', 'pipeline'].includes(section)) {
+        e.preventDefault();
+        run(mode);
+      }
+    };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [run]);
+  }, [run, section, mode]);
+
   const save = async () => {
     try {
-      const name = prompt('Save this snippet as', active.name); if (!name) return;
-      const payload = { title: name, language: active.language, code: active.code };
+      const name = prompt(
+        'Save this snippet as',
+        active.name
+      );
+
+      if (!name) return;
+
+      const payload = {
+        title: name,
+        language: active.language,
+        code: active.code
+      };
+
       const editing = loadedSnippet[active.id];
-      const saved = editing ? await put(`/api/snippets/${editing.id}`, { ...payload, expectedVersion: editing.version }) : await post('/api/snippets', payload);
-      setLoadedSnippet(prev => ({ ...prev, [active.id]: saved })); await fetchSnippets(); alert('Saved successfully');
-    } catch (e) { alert(`Could not save: ${e.message}`); }
+
+      const saved = editing
+        ? await put(
+            `/api/snippets/${editing.id}`,
+            {
+              ...payload,
+              expectedVersion: editing.version
+            }
+          )
+        : await post('/api/snippets', payload);
+
+      setLoadedSnippet(prev => ({
+        ...prev,
+        [active.id]: saved
+      }));
+
+      await fetchSnippets();
+
+      alert('Saved successfully');
+
+    } catch (e) {
+      alert(`Could not save: ${e.message}`);
+    }
   };
+
   const load = s => {
-    const tab = { id: crypto.randomUUID(), name: s.title, language: s.language, code: s.code };
-    setTabs(prev => [...prev, tab]); setLoadedSnippet(prev => ({ ...prev, [tab.id]: s })); setActiveId(tab.id); setSection('studio');
+    const tab = {
+      id: crypto.randomUUID(),
+      name: s.title,
+      language: s.language,
+      code: s.code
+    };
+
+    setTabs(prev => [...prev, tab]);
+
+    setLoadedSnippet(prev => ({
+      ...prev,
+      [tab.id]: s
+    }));
+
+    setActiveId(tab.id);
+    setSection('studio');
   };
+
   const deleteSnippet = async s => {
     if (!confirm(`Delete ${s.title}?`)) return;
-    try { await del(`/api/snippets/${s.id}`); setLoadedSnippet(prev => Object.fromEntries(Object.entries(prev).filter(([, val]) => val.id !== s.id))); fetchSnippets(); }
-    catch (e) { alert(e.message); }
+
+    try {
+      await del(`/api/snippets/${s.id}`);
+
+      setLoadedSnippet(prev =>
+        Object.fromEntries(
+          Object.entries(prev).filter(
+            ([, val]) => val.id !== s.id
+          )
+        )
+      );
+
+      fetchSnippets();
+
+    } catch (e) {
+      alert(e.message);
+    }
   };
+
   const compare = async () => {
     let payload;
-    try { payload = JSON.parse(jsonInput); }
-    catch { alert('Enter valid pricing JSON in the Input panel first'); return; }
+
+    try {
+      payload = JSON.parse(pricingInput);
+    } catch {
+      alert(
+        'Enter valid pricing JSON in Run Pricing Pipeline first'
+      );
+      return;
+    }
+
     setComparisonBusy(true);
-    try { const result = await post('/api/compare-metrics', { pricing: payload, iterations: Number(comparisonIterations) }); setCompareResult(result); refresh(); }
-    catch (e) { alert(`Comparison failed: ${e.message}`); }
-    finally { setComparisonBusy(false); }
+
+    try {
+      const result = await post(
+        '/api/compare-metrics',
+        {
+          pricing: payload,
+          iterations: Number(comparisonIterations)
+        }
+      );
+
+      setCompareResult(result);
+      refresh();
+
+    } catch (e) {
+      alert(`Comparison failed: ${e.message}`);
+
+    } finally {
+      setComparisonBusy(false);
+    }
   };
-  const chart = useMemo(() => compareResult ? compareResult.metrics.map(m => ({ name: m.adapter, average: +m.averageMs.toFixed(2), min: +m.minMs.toFixed(2), max: +m.maxMs.toFixed(2) })) : [], [compareResult]);
-  return <div className="app-shell">
-    <aside className="sidebar"><div className="brand"><span className="brand-mark">◈</span><div><b>POLYGLOT<span>MESH</span></b><small>RUNTIME STUDIO</small></div></div>
-      <div className="sidebar-label">WORKSPACE</div>
-      {[['studio','⌘','Code Studio'], ['metrics','▥','Analytics'], ['data','▤','MongoMock Data'], ['library','▧','Script Library']].map(([key, icon, name]) => <button key={key} className={`nav-item ${section === key ? 'selected' : ''}`} onClick={() => setSection(key)}><span>{icon}</span>{name}</button>)}
-      <div className="sidebar-label sections-label">QUICK TEMPLATES</div>
-      {templates.slice(0, 6).map(t => <button className="template-item" key={t.id} onClick={() => { const id = crypto.randomUUID(); setTabs(prev => [...prev, { id, name: t.title + (t.language === 'python' ? '.py' : '.js'), language: t.language, code: t.code }]); setActiveId(id); setSection('studio'); }}>{t.title}</button>)}
-      <div className="sidebar-label sections-label">SAVED SCRIPTS</div>
-      {snippets.slice(0, 4).map(s => <button className="template-item" key={s.id} title={`Open version ${s.version}`} onClick={() => load(s)}>▧ {s.title}</button>)}
-      <div className="sidebar-bottom"><div className="server-dot"><span className={healthy ? 'online' : 'offline'}></span>{healthy === null ? 'Checking backend' : healthy ? 'Backend connected' : 'Backend offline'}</div><small>GraalVM · Spring WebFlux</small></div>
-    </aside>
-    <main className="main-content">
-      <header className="topbar"><div><div className="crumb">PROJECT / POLYGLOT EXECUTION</div><h1>{section === 'studio' ? 'Code Studio' : section === 'metrics' ? 'Execution Analytics' : section === 'data' ? 'MongoMock Explorer' : 'Script Library'}</h1></div><div className="header-right"><span className="version-pill">v1.0 · Lab</span><span className="avatar">PM</span></div></header>
-      {healthy === false && <div className="backend-warning">⚠ Backend is unreachable at localhost:7071. Start <code>mvn spring-boot:run</code> from the backend folder.</div>}
-      {section === 'studio' && <>
-        <div className="hero-strip"><div><strong>Write in any language. Execute safely.</strong><p>Python and JavaScript execution · Java syntax highlighting · restricted contexts · hard limits</p></div><div className="hero-tag">LIVE SANDBOX</div></div>
-        <div className="studio-toolbar"><div className="toolbar-caption">EDITOR & EXECUTION</div><div className="action-group"><button className="secondary" onClick={() => run('audit')}>HashMap Audit</button><button className="secondary" onClick={() => run('pipeline')}>Run Pricing Pipeline</button><button className="secondary" onClick={save}>Save Script</button><button className="primary" disabled={running} onClick={() => run()}>{running ? '◌ Running…' : '▶ Run Code'}</button></div></div>
-        <div className="split"><CodePanel {...{ tabs, activeId, setActiveId, updateCode, addTab, renameTab, removeTab, editorRef }}/><ConsolePanel {...{ response, running, failure, setShowStack, showStack }}/></div>
-        <section className="input-panel"><div className="pane-bar"><span className="pane-heading">INPUT DATA <span className="tiny-note">JSON OBJECT</span></span><span className="muted">Available as <code>input</code> in guest scripts</span></div><textarea aria-label="JSON input data" value={jsonInput} onChange={e => setJsonInput(e.target.value)} spellCheck={false}/></section>
-      </>}
-      {section === 'metrics' && <>
-        <div className="metric-grid"><Metric caption="RECENT EXECUTIONS" value={stats?.sampleSize ?? '—'} hint="Latest 100 runs"/><Metric caption="SUCCESS RATE" value={stats ? `${fmt(stats.successRate)}%` : '—'} hint="Within recorded sample"/><Metric caption="AVG EXECUTION" value={stats ? `${fmt(stats.averageMs)} ms` : '—'} hint="Recent sample"/><Metric caption="COMPARISONS" value={history.length} hint="Saved benchmark records"/></div>
-        <section className="card"><div className="card-top"><div><h2>Adapter Comparison</h2><p>Same price formula in GraalPy and local Java HTTP mock. Results vary with warm-up, delay and overhead.</p></div><div className="action-group"><label>Iterations <input aria-label="Comparison iterations" type="number" min="1" max="20" value={comparisonIterations} onChange={e => setComparisonIterations(e.target.value)} /></label><button className="primary" onClick={compare} disabled={comparisonBusy}>{comparisonBusy ? 'Running…' : '▶ Compare'}</button></div></div>
-          {chart.length ? <><div className="chart-area"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart} margin={{top:20, right:30, bottom:15,left:0}}><CartesianGrid strokeDasharray="3 3" stroke="#1f3547"/><XAxis dataKey="name" stroke="#8da4ba"/><YAxis stroke="#8da4ba" unit="ms"/><Tooltip contentStyle={{background:'#102335',border:'1px solid #29445b',color:'#fff'}}/><Legend/><Bar dataKey="average" name="Average (ms)" fill="#46d5c4" radius={[6,6,0,0]}/><Bar dataKey="min" name="Minimum (ms)" fill="#7388ff" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div><div className="comparison-note">Values match: <b>{String(compareResult.equalResults)}</b> · {compareResult.caveat}</div></> : <div className="chart-placeholder">Run a comparison to display timing bars. The pricing JSON comes from Code Studio's Input Data panel.</div>}
-        </section><section className="card"><h2>Recorded Comparison History</h2><div className="table-wrap"><table><thead><tr><th>Time</th><th>Iterations</th><th>GraalPy avg</th><th>REST avg</th><th>Equal</th></tr></thead><tbody>{history.map(h=><tr key={h.id}><td>{new Date(h.createdAt).toLocaleString()}</td><td>{h.iterations}</td><td>{fmt(h.graalAverageMs)} ms</td><td>{fmt(h.restAverageMs)} ms</td><td>{h.equalResults ? '✓' : '✕'}</td></tr>)}{!history.length && <tr><td colSpan="5">No comparisons recorded yet.</td></tr>}</tbody></table></div></section>
-      </>}
-      {section === 'data' && <section className="card"><div className="card-top"><div><h2>Data collections</h2><p>Read-only in-memory MongoMock. Guest scripts can call <code>db.find('products')</code>.</p></div><div className="action-group">{['products','orders'].map(t => <button key={t} className={t === dataTab ? 'primary' : 'secondary'} onClick={() => setDataTab(t)}>{t}</button>)}</div></div>{dataError && <p className="error-text">{dataError}</p>}<div className="document-grid">{records.map(row => <pre key={row.id} className="document-card">{JSON.stringify(row, null, 2)}</pre>)}{!records.length && <p>No documents</p>}</div></section>}
-      {section === 'library' && <section className="card"><div className="card-top"><div><h2>Saved snippets</h2><p>H2-backed saved scripts with optimistic version checking and validated deletion.</p></div><button className="secondary" onClick={fetchSnippets}>↻ Refresh</button></div><div className="library-grid">{snippets.map(s => <div className="library-card" key={s.id}><span className="tag">{s.language}</span><h3>{s.title}</h3><small>v{s.version} · {new Date(s.updatedAt).toLocaleString()}</small><div><button className="secondary" onClick={() => load(s)}>Open / Edit</button><button className="danger" onClick={() => deleteSnippet(s)}>Delete</button></div></div>)}{!snippets.length && <p>No saved snippets yet. Save a script from Code Studio.</p>}</div></section>}
-      <footer className="footnote">PolyglotMesh · Educational demonstration only. Restricted contexts are not a substitute for OS-level isolation.</footer>
-    </main>
-  </div>;
+
+  const chart = useMemo(
+    () =>
+      compareResult
+        ? compareResult.metrics.map(m => ({
+            name: m.adapter,
+            average: +m.averageMs.toFixed(2),
+            min: +m.minMs.toFixed(2),
+            max: +m.maxMs.toFixed(2)
+          }))
+        : [],
+    [compareResult]
+  );
+
+  return (
+    <div className="app-shell">
+
+      {/* SIDEBAR */}
+
+      <aside className="sidebar">
+
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <path d="M16 3 28 10v12l-12 7L4 22V10zM4 10l12 7 12-7M16 17v12"/>
+              <path d="m10 6.5 12 7v7l-6 3.5" stroke="#8bb8ff"/>
+            </svg>
+          </span>
+
+          <div>
+            <b>
+              POLYGLOT<span>MESH</span>
+            </b>
+
+            <small>RUNTIME STUDIO</small>
+          </div>
+        </div>
+
+        <div className="sidebar-label">
+          WORKSPACE
+        </div>
+
+        {[
+          ['studio', 'Code Studio'],
+          ['metrics', 'Analytics'],
+          ['data', 'MongoMock Data'],
+          ['library', 'Script Library']
+        ].map(([key, name]) => (
+
+          <button
+            key={key}
+            className={`nav-item ${
+              section === key ? 'selected' : ''
+            }`}
+            onClick={() => setSection(key)}
+          >
+            <span><NavIcon name={key} /></span>
+            {name}
+          </button>
+
+        ))}
+
+        <div className="sidebar-label sections-label quick-label">
+          QUICK ACCESS
+        </div>
+
+        {['java', 'javascript', 'python'].map(language => (
+          <button
+            key={language}
+            className={`template-item quick-item ${section === 'studio' && active.language === language ? 'quick-selected' : ''}`}
+            aria-pressed={section === 'studio' && active.language === language}
+            onClick={() => openLanguage(language)}
+          >
+            <span className={`lang-dot ${language}`} />
+            {languageLabel[language]}
+          </button>
+        ))}
+        <button
+          className={`template-item quick-item ${section === 'audit' ? 'quick-selected' : ''}`}
+          aria-pressed={section === 'audit'}
+          onClick={() => setSection('audit')}
+        >
+          <NavIcon name="audit" />
+          HashMap Audit
+        </button>
+        <button
+          className={`template-item quick-item ${section === 'pipeline' ? 'quick-selected' : ''}`}
+          aria-pressed={section === 'pipeline'}
+          onClick={() => setSection('pipeline')}
+        >
+          <NavIcon name="pipeline" />
+          Run Pricing Pipeline
+        </button>
+
+        <div className="sidebar-label sections-label">
+          SAVED SCRIPTS
+        </div>
+
+        {snippets.slice(0, 4).map(s => (
+
+          <button
+            className="template-item"
+            key={s.id}
+            title={`Open version ${s.version}`}
+            onClick={() => load(s)}
+          >
+            <NavIcon name="library" /> {s.title}
+          </button>
+
+        ))}
+
+        <div className="sidebar-bottom">
+
+          <div className="server-dot">
+            <span
+              className={
+                healthy ? 'online' : 'offline'
+              }
+            ></span>
+
+            {healthy === null
+              ? 'Checking backend'
+              : healthy
+                ? 'Backend connected'
+                : 'Backend offline'}
+          </div>
+
+          <small>GraalVM · Spring WebFlux</small>
+
+        </div>
+
+      </aside>
+
+      {/* MAIN CONTENT */}
+
+      <main className="main-content">
+
+        {/* HEADER */}
+
+        <header className="topbar">
+
+          <div>
+            <h1>
+              {{ studio: 'Code Studio', metrics: 'Execution Analytics',
+                data: 'MongoMock Explorer', library: 'Script Library',
+                audit: 'HashMap Audit', pipeline: 'Run Pricing Pipeline' }[section]}
+            </h1>
+          </div>
+
+        </header>
+
+        {/* BACKEND WARNING */}
+
+        {healthy === false && (
+
+          <div className="backend-warning">
+            ⚠ Backend is unreachable at localhost:7071.
+            Start <code>mvn spring-boot:run</code> from
+            the backend folder.
+          </div>
+
+        )}
+
+        {/* CODE STUDIO */}
+
+        {section === 'studio' && (
+          <>
+
+            <div className="studio-toolbar">
+
+              <div className="toolbar-caption">
+                EDITOR & EXECUTION
+              </div>
+
+              <div className="action-group">
+
+                <button
+                  className="secondary"
+                  onClick={save}
+                >
+                  Save Script
+                </button>
+
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => run()}
+                >
+                  {running
+                    ? '◌ Running…'
+                    : busy ? 'Execution in progress' : '▶ Run Code'}
+                </button>
+
+              </div>
+
+            </div>
+
+            <div className="split">
+
+              <CodePanel
+                tabs={tabs}
+                activeId={activeId}
+                setActiveId={setActiveId}
+                updateCode={updateCode}
+                addTab={addTab}
+                renameTab={renameTab}
+                removeTab={removeTab}
+                editorRef={editorRef}
+              />
+
+              <ConsolePanel
+                response={response}
+                running={running}
+                failure={failure}
+                setShowStack={setShowStack}
+                showStack={showStack}
+              />
+
+            </div>
+
+            <section className="input-panel">
+
+              <div className="pane-bar">
+
+                <span className="pane-heading">
+                  INPUT DATA
+                  <span className="tiny-note">
+                    JSON OBJECT
+                  </span>
+                </span>
+
+                <span className="muted">
+                  {active.language === 'java'
+                    ? <>Optional <code>stdin</code> string, e.g. {'{"stdin":"5\\n"}'} (Java runs standalone)</>
+                    : <>Available as <code>input</code> in guest scripts</>}
+                </span>
+
+              </div>
+
+              <textarea
+                aria-label="JSON input data"
+                value={jsonInput}
+                onChange={e =>
+                  setJsonInput(e.target.value)
+                }
+                spellCheck={false}
+              />
+
+            </section>
+
+          </>
+        )}
+
+        {/* POLYGLOT DEMONSTRATIONS */}
+        {(section === 'audit' || section === 'pipeline') && (
+          <>
+            <div className="studio-toolbar">
+              <div className="toolbar-caption">
+                {section === 'audit' ? 'OBJECT INTEROPERABILITY' : 'CROSS-LANGUAGE EXECUTION'}
+              </div>
+              <div className="action-group">
+                <div className="mode-switch" role="group" aria-label="Execution mode">
+                  <button className={!custom ? 'mode-active' : ''} aria-pressed={!custom}
+                    onClick={() => section === 'audit' ? setAuditCustom(false) : setPipelineCustom(false)}>Demo Mode</button>
+                  <button className={custom ? 'mode-active' : ''} aria-pressed={custom}
+                    onClick={() => section === 'audit' ? setAuditCustom(true) : setPipelineCustom(true)}>Custom Mode</button>
+                </div>
+                <button className="primary" disabled={busy} onClick={() => run(mode)}>
+                  {running ? 'Running…' : busy ? 'Execution in progress' :
+                    section === 'audit' ? 'Run HashMap Audit' : 'Run Pricing Pipeline'}
+                </button>
+              </div>
+            </div>
+            <div className="split demo-split">
+              <section className="pane demo-pane">
+                <div className="pane-bar">
+                  <span className="pane-heading">{section === 'audit' ? 'SHARED JAVA MAP' : 'PRICING WORKFLOW'}</span>
+                </div>
+                {custom ? (
+                  <div className="demo-body custom-workspace">
+                    {section === 'audit' ? <>
+                      <label className="custom-field">01 / Java map input
+                        <textarea aria-label="Custom audit JSON" value={auditInput} onChange={e => setAuditInput(e.target.value)} spellCheck={false} maxLength={2097152} rows={7}/>
+                      </label>
+                      <label className="custom-field">02 / Python script
+                        <textarea className="custom-code" aria-label="Custom audit Python" value={auditCode} onChange={e => setAuditCode(e.target.value)} spellCheck={false} maxLength={16000} rows={7}/>
+                        <small>Use audit["key"], audit["object"]["key"] or audit["array"][0] to access and update values.</small>
+                      </label>
+                      <p>The console reports the original and updated Java map values, along with object identity and serialization status.</p>
+                    </> : <>
+                      <p>Customize pricing and business validation while Java retains product lookup, numeric price checks and an independent stock guard.</p>
+                      <label className="custom-field">01 / Pricing input
+                        <textarea aria-label="Custom pricing JSON" value={customPricingInput} onChange={e => setCustomPricingInput(e.target.value)} spellCheck={false} maxLength={16000} rows={4}/>
+                      </label>
+                      <label className="custom-field">02 / Python pricing
+                        <textarea className="custom-code" aria-label="Custom pricing Python" value={pricingPython} onChange={e => setPricingPython(e.target.value)} spellCheck={false} maxLength={16000} rows={6}/>
+                        <small>Read input["basePrice"], input["quantity"], input["discountPercent"]. Assign a nonnegative numeric result, rounded to two decimal places.</small>
+                      </label>
+                      <div className="demo-stage"><span>03 / Java</span><b>Validate the price</b><p>Checks type, finite value, range and precision; custom formulas are allowed.</p></div>
+                      <label className="custom-field">04 / JavaScript business validation
+                        <textarea className="custom-code" aria-label="Custom pricing JavaScript" value={pricingJs} onChange={e => setPricingJs(e.target.value)} spellCheck={false} maxLength={16000} rows={5}/>
+                        <small>Read input.stock, input.quantity and input.finalPrice. Assign boolean result. Final approval also requires sufficient stock.</small>
+                      </label>
+                    </>}
+                    <button className="secondary demo-reset custom-reset" disabled={running} onClick={() => {
+                      if (section === 'audit') { setAuditInput(defaultAuditMap); setAuditCode(defaultAuditCode); }
+                      else { setCustomPricingInput(defaultPricingInput); setPricingPython(defaultPythonPricing); setPricingJs(defaultJsValidation); }
+                    }}>Reset custom example</button>
+                  </div>
+                ) : section === 'audit' ? (
+                  <div className="demo-body">
+                    <p>Run the built-in audit to verify that Python can modify the same Java map through GraalVM, without JSON serialization between languages.</p>
+                    <div className="demo-stage"><span>01 / Java</span><b>Create the map</b><pre>{'price = 1000'}</pre></div>
+                    <div className="demo-stage"><span>02 / Python</span><b>Modify the shared object</b><pre>{"audit['price'] += 500"}</pre></div>
+                    <div className="demo-stage"><span>03 / Java</span><b>Read the original map</b><p>Expected value: 1500. The console reports the actual result and object-sharing flags.</p></div>
+                    <p className="muted">Fixed demonstration; no user input is required.</p>
+                  </div>
+                ) : (
+                  <div className="demo-body">
+                    <p>Use MongoMock product data, Python pricing and JavaScript stock validation in one workflow.</p>
+                    <div className="demo-stage"><span>01 / Java</span><b>Retrieve product</b><p>Look up the product and its stock.</p></div>
+                    <div className="demo-stage"><span>02 / Python</span><b>Calculate discounted price</b><p>Apply quantity and discount.</p></div>
+                    <div className="demo-stage"><span>03 / Java</span><b>Verify price</b><p>Check the calculated value against the Java formula.</p></div>
+                    <div className="demo-stage"><span>04 / JavaScript</span><b>Validate stock and price</b><p>Return whether the purchase satisfies the validation rules.</p></div>
+                  </div>
+                )}
+              </section>
+              <ConsolePanel
+                response={response}
+                running={running}
+                failure={failure}
+                setShowStack={setShowStack}
+                showStack={showStack}
+                emptyMessage={section === 'audit' ? 'Run the audit to see the actual shared-map result.' : 'Run the pricing pipeline to see the actual price, validation result and execution steps.'}
+              />
+            </div>
+            {section === 'pipeline' && !custom && (
+              <section className="input-panel">
+                <div className="pane-bar">
+                  <span className="pane-heading">PRICING INPUT <span className="tiny-note">JSON OBJECT</span></span>
+                  <button className="secondary demo-reset" onClick={() => setPricingInput(defaultPricingInput)}>Reset input</button>
+                </div>
+                <textarea aria-label="Pricing input JSON" value={pricingInput}
+                  onChange={e => setPricingInput(e.target.value)} spellCheck={false} />
+              </section>
+            )}
+          </>
+        )}
+
+        {/* ANALYTICS */}
+
+        {section === 'metrics' && (
+          <>
+
+            <div className="metric-grid">
+
+              <Metric
+                caption="RECENT EXECUTIONS"
+                value={stats?.sampleSize ?? '—'}
+                hint="Latest 100 runs"
+              />
+
+              <Metric
+                caption="SUCCESS RATE"
+                value={
+                  stats
+                    ? `${fmt(stats.successRate)}%`
+                    : '—'
+                }
+                hint="Within recorded sample"
+              />
+
+              <Metric
+                caption="AVG EXECUTION"
+                value={
+                  stats
+                    ? `${fmt(stats.averageMs)} ms`
+                    : '—'
+                }
+                hint="Recent sample"
+              />
+
+              <Metric
+                caption="COMPARISONS"
+                value={history.length}
+                hint="Saved benchmark records"
+              />
+
+            </div>
+
+            <section className="card">
+
+              <div className="card-top">
+
+                <div>
+                  <h2>Adapter Comparison</h2>
+
+                  <p>
+                    Same price formula in GraalPy and local
+                    Java HTTP mock. Results vary with
+                    warm-up, delay and overhead.
+                  </p>
+                </div>
+
+                <div className="action-group">
+
+                  <label>
+                    Iterations
+
+                    <input
+                      aria-label="Comparison iterations"
+                      type="number"
+                      min="1"
+                      max="20"
+                      value={comparisonIterations}
+                      onChange={e =>
+                        setComparisonIterations(e.target.value)
+                      }
+                    />
+                  </label>
+
+                  <button
+                    className="primary"
+                    onClick={compare}
+                    disabled={comparisonBusy}
+                  >
+                    {comparisonBusy
+                      ? 'Running…'
+                      : '▶ Compare'}
+                  </button>
+
+                </div>
+
+              </div>
+
+              {chart.length ? (
+                <>
+
+                  <div className="chart-area">
+
+                    <ResponsiveContainer
+                      width="100%"
+                      height="100%"
+                    >
+
+                      <BarChart
+                        data={chart}
+                        margin={{
+                          top: 20,
+                          right: 30,
+                          bottom: 15,
+                          left: 0
+                        }}
+                      >
+
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke="#dce4ed"
+                        />
+
+                        <XAxis
+                          dataKey="name"
+                          stroke="#586f85"
+                        />
+
+                        <YAxis
+                          stroke="#586f85"
+                          unit="ms"
+                        />
+
+                        <Tooltip
+                          contentStyle={{
+                            background: '#ffffff',
+                            border: '1px solid #d8e0e8',
+                            color: '#18283a'
+                          }}
+                        />
+
+                        <Legend />
+
+                        <Bar
+                          dataKey="average"
+                          name="Average (ms)"
+                          fill="#2457a6"
+                          radius={[3, 3, 0, 0]}
+                        />
+
+                        <Bar
+                          dataKey="min"
+                          name="Minimum (ms)"
+                          fill="#58a6a3"
+                          radius={[3, 3, 0, 0]}
+                        />
+
+                      </BarChart>
+
+                    </ResponsiveContainer>
+
+                  </div>
+
+                  <div className="comparison-note">
+                    Values match:
+                    <b>
+                      {String(compareResult.equalResults)}
+                    </b>
+                    {' · '}
+                    {compareResult.caveat}
+                  </div>
+
+                </>
+              ) : (
+
+                <div className="chart-placeholder">
+                  Run a comparison to display timing bars.
+                  The pricing JSON comes from the Run Pricing Pipeline
+                  input panel.
+                </div>
+
+              )}
+
+            </section>
+
+            <section className="card">
+
+              <h2>Recorded Comparison History</h2>
+
+              <div className="table-wrap">
+
+                <table>
+
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Iterations</th>
+                      <th>GraalPy avg</th>
+                      <th>REST avg</th>
+                      <th>Equal</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+
+                    {history.map(h => (
+                      <tr key={h.id}>
+
+                        <td>
+                          {new Date(
+                            h.createdAt
+                          ).toLocaleString()}
+                        </td>
+
+                        <td>{h.iterations}</td>
+
+                        <td>
+                          {fmt(h.graalAverageMs)} ms
+                        </td>
+
+                        <td>
+                          {fmt(h.restAverageMs)} ms
+                        </td>
+
+                        <td>
+                          {h.equalResults ? '✓' : '✕'}
+                        </td>
+
+                      </tr>
+                    ))}
+
+                    {!history.length && (
+                      <tr>
+                        <td colSpan="5">
+                          No comparisons recorded yet.
+                        </td>
+                      </tr>
+                    )}
+
+                  </tbody>
+
+                </table>
+
+              </div>
+
+            </section>
+
+          </>
+        )}
+
+        {/* MONGOMOCK DATA */}
+
+        {section === 'data' && (
+
+          <section className="card">
+
+            <div className="card-top">
+
+              <div>
+                <h2>Data collections</h2>
+
+                <p>
+                  Read-only in-memory MongoMock.
+                  Guest scripts can call
+                  <code>db.find('products')</code>.
+                </p>
+              </div>
+
+              <div className="action-group">
+
+                {['products', 'orders'].map(t => (
+
+                  <button
+                    key={t}
+                    className={
+                      t === dataTab
+                        ? 'primary'
+                        : 'secondary'
+                    }
+                    onClick={() => setDataTab(t)}
+                  >
+                    {t}
+                  </button>
+
+                ))}
+
+              </div>
+
+            </div>
+
+            {dataError && (
+              <p className="error-text">
+                {dataError}
+              </p>
+            )}
+
+            <div className="document-grid">
+
+              {records.map(row => (
+
+                <pre
+                  key={row.id}
+                  className="document-card"
+                >
+                  {JSON.stringify(row, null, 2)}
+                </pre>
+
+              ))}
+
+              {!records.length && (
+                <p>No documents</p>
+              )}
+
+            </div>
+
+          </section>
+
+        )}
+
+        {/* SCRIPT LIBRARY */}
+
+        {section === 'library' && (
+
+          <section className="card">
+
+            <div className="card-top">
+
+              <div>
+                <h2>Saved snippets</h2>
+
+                <p>
+                  H2-backed saved scripts with optimistic
+                  version checking and validated deletion.
+                </p>
+              </div>
+
+              <button
+                className="secondary"
+                onClick={fetchSnippets}
+              >
+                ↻ Refresh
+              </button>
+
+            </div>
+
+            <div className="library-grid">
+
+              {snippets.map(s => (
+
+                <div
+                  className="library-card"
+                  key={s.id}
+                >
+
+                  <span className="tag">
+                    {s.language}
+                  </span>
+
+                  <h3>{s.title}</h3>
+
+                  <small>
+                    v{s.version} ·{' '}
+                    {new Date(
+                      s.updatedAt
+                    ).toLocaleString()}
+                  </small>
+
+                  <div>
+
+                    <button
+                      className="secondary"
+                      onClick={() => load(s)}
+                    >
+                      Open / Edit
+                    </button>
+
+                    <button
+                      className="danger"
+                      onClick={() =>
+                        deleteSnippet(s)
+                      }
+                    >
+                      Delete
+                    </button>
+
+                  </div>
+
+                </div>
+
+              ))}
+
+              {!snippets.length && (
+
+                <p>
+                  No saved snippets yet.
+                  Save a script from Code Studio.
+                </p>
+
+              )}
+
+            </div>
+
+          </section>
+
+        )}
+
+        <footer className="footnote">PolyglotMesh · Educational demonstration only. Restricted contexts are not a substitute for OS-level isolation.</footer>
+
+      </main>
+
+    </div>
+  );
 }

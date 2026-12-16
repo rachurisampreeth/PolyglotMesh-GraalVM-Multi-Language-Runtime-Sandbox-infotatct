@@ -1,6 +1,6 @@
 # PolyglotMesh API Contracts (v1.0)
 
-Base URL: `http://localhost:7071`. JSON request/response, CORS allowed for React on port 7070. Backend execution is Python/JavaScript only; Java is syntax-highlighted but not executed. **These are the canonical contracts** for all team branches.
+Base URL: `http://localhost:7071`. JSON request/response, CORS allowed for React on port 7070. Single-mode execution supports Python, JavaScript and standalone Java. Java requires a local Docker Linux engine and the pre-pulled Java 21 runner image.
 
 ## Execution / sandbox
 
@@ -11,6 +11,17 @@ Base URL: `http://localhost:7071`. JSON request/response, CORS allowed for React
 ```
 
 Modes: `single`, `audit` (mutate the **same Java HashMap** from Python), `pipeline` (Java MongoMock product -> GraalPy price -> GraalJS stock validation). In pipeline mode, optional `pythonCode`/`javascriptCode` override the default guest scripts, `input` supplies `productId`, `quantity`, `discountPercent`.
+
+For Java use `"language":"java"` with a complete source file. A top-level type must expose `public static void main(String[] args)` (or varargs). Declaration order is irrelevant; if several types expose main, `Main` takes priority, otherwise an ambiguity error is returned. Optional `input.stdin` is a string (max 16 KiB UTF-8) read via `System.in`; other JSON keys are ignored in Java single mode. Java stdout and stderr share `output`; `result` is null. Compilation and runtime failures use `ERROR` and console diagnostics. Java does not receive the GraalVM `db` or `input` proxies. `GET /api/health` advertises Java support, not Docker readiness.
+
+### Interactive workflows (Custom Mode)
+
+The existing `audit`, `pipeline` and `/api/audit` demonstrations remain unchanged in purpose. The existing `POST /api/execute` also accepts:
+
+- `audit-custom`: `input` is a JSON object supporting nested objects and arrays, finite numbers, booleans, null and strings up to 16,384 UTF-16 code units. Keys remain strings of 1–80 UTF-16 code units. Across the entire tree, map entries and array elements together are limited to 1,000, container depth to 10 (root is level 1), and compact JSON size to 1 MiB (conservative UTF-8 accounting). The same bounds apply to guest mutations. Existing nested containers are shared live through guarded proxies; newly assigned guest containers are converted into bounded Java trees, without retaining guest references. Before/after snapshots are independent. `pythonCode` mutates `audit`, the actual request-local Java map. The result includes `before`, `after`, `sameJavaMap`, and `serializedBetweenLanguages`. JSON is used for HTTP input/output, not for transferring the shared map between Java and Python. Failed executions do not publish partial map state.
+- `pipeline-custom`: `input` supplies `productId`, `quantity` and `discountPercent`. `pythonCode` reads `input["basePrice"]`, `input["quantity"]`, `input["discountPercent"]` and assigns numeric `result`. Java checks that the price is finite, nonnegative, at most 1e12 and has at most two decimal places; unlike Demo Mode, it does not require the original discount formula. `javascriptCode` reads `input.stock`, `input.quantity`, `input.finalPrice` and assigns boolean `result`. Java independently checks stock, so `approved` requires both the guest rule and sufficient stock. A rejected purchase is a successful execution with `approved: false`. The four execution steps are Java lookup, Python, Java price check and JavaScript (later steps are skipped after failure).
+
+Both modes reuse the existing restricted guest contexts, code/output/statement/time limits and execution logging. The per-guest timeout applies separately to Python and JavaScript. No actual purchase or database write occurs. Custom modes are intended only for the local runtime, not arbitrary public users.
 
 Response fields:
 
@@ -71,4 +82,4 @@ Errors: input validation -> HTTP 400 `{error:"..."}`; other server errors -> HTT
 
 ## Resource defaults
 
-`EXECUTION_TIMEOUT_MS=10000`, `STATEMENT_LIMIT=100000`, `OUTPUT_LIMIT=32768`, `CODE_LIMIT=16000`, `MAX_WORKERS=4`, `MAX_QUEUE=16`. Restricted Java host lookup, filesystem, subprocesses, OS threads, native access, and host access. **A JVM context is not a production isolation boundary**; see SECURITY.md.
+`EXECUTION_TIMEOUT_MS=30000`, `STATEMENT_LIMIT=100000`, `OUTPUT_LIMIT=32768`, `CODE_LIMIT=16000`, `MAX_WORKERS=4`, `MAX_QUEUE=16`. Restricted Java host lookup, filesystem, subprocesses, OS threads, native access, and host access. **A JVM context is not a production isolation boundary**; see SECURITY.md.

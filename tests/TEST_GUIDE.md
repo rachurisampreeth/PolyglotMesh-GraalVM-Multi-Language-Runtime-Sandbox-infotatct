@@ -21,6 +21,6 @@ This folder contains **test definitions**, not fabricated execution results. Rec
 - Infinite loop: eventually `TIMEOUT` or resource-exhausted status; next request succeeds.
 - File/socket/host access: blocked; exact status may be `ERROR` or `SANDBOX_VIOLATION`, depending on guest exception behavior.
 - Large allocations: the educational sandbox **does not guarantee containment**; monitor JVM memory and do not run this against an unisolated service.
-- Java editor tab: syntax highlighting only; `Run` should show a user-friendly explanation.
+- Java editor tab: run complete Java source with Docker started and the Java image pre-pulled. See `docs/JAVA_RUNTIME.md` for the live checks.
 - Mock comparison: both adapters must calculate equal numeric prices; neither latency is a valid proof of superior performance.
 - Native executable: test **all** APIs, Python+JS, HashMap audit, sandbox and timeout; not only startup.
