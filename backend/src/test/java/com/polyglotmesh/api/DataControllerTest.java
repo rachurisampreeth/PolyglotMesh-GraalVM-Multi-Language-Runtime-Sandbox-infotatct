@@ -125,5 +125,42 @@ class DataControllerTest {
                 .jsonPath("$[0].id").isEqualTo(101)
                 .jsonPath("$[0].status").isEqualTo("DELIVERED");
     }
+    @Test
+    void filtersProductsByNameIgnoringCase() {
+        when(dataStore.getProducts())
+                .thenReturn(new MockDataStore().getProducts());
+
+        webTestClient.get()
+                .uri("/api/data/products?name=LAPTOP")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(1)
+                .jsonPath("$[0].name").isEqualTo("Laptop");
+    }
+    @Test
+    void filtersProductsByCategoryIgnoringExtraSpaces() {
+        when(dataStore.getProducts())
+                .thenReturn(new MockDataStore().getProducts());
+
+        webTestClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/api/data/products").queryParam("category", " Electronics ").build())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(2);
+    }
+    @Test
+    void returnsEmptyListWhenOrderStatusDoesNotMatch() {
+        when(dataStore.getOrders())
+                .thenReturn(new MockDataStore().getOrders());
+
+        webTestClient.get()
+                .uri("/api/data/orders?status=UNKNOWN")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .json("[]");
+    }
 }
 
