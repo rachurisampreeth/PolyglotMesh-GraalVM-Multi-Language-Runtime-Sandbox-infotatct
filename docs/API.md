@@ -192,3 +192,71 @@ Sends a JSON input to the local HTTP echo endpoint.
   "implementation": "local-http-echo"
 }
 ```
+
+## Mock Products and Orders APIs
+
+### GET /data/products
+
+Returns mock products. Optional filters:
+
+| Parameter | Description |
+|---|---|
+| `name` | Case-insensitive partial name search |
+| `category` | Case-insensitive exact category match |
+
+Filters can be combined. Without filters, all products are returned.
+
+Examples:
+- `/api/data/products?name=smart`
+- `/api/data/products?category=Electronics`
+- `/api/data/products?name=smart&category=Electronics`
+
+Product fields: `id`, `name`, `category`, `price`, `stock`.
+
+### GET /data/orders
+
+Optional `status` parameter performs a case-insensitive exact match.
+
+Example: `/api/data/orders?status=delivered`
+
+Order fields: `id`, `productId`, `quantity`, `totalAmount`, `status`, `orderDate`.
+
+
+## Comparison History API
+
+### GET /api/metrics/history
+
+Returns the latest comparison execution records.
+
+- Default limit: 10
+- Allowed limit: 1 to 50
+- Invalid limit returns HTTP 400.
+
+Example: `/api/metrics/history?limit=5`
+
+### POST /api/compare-metrics
+
+Runs a comparison between configured execution adapters and stores the result in comparison history.
+
+## Mock Price APIs
+
+### POST /mock/price
+
+Accepts a product name and returns a simulated price.
+
+Request body: `{"productName":"Laptop"}`
+
+Response fields: status, productName, price, currency, source.
+
+The mock service responds after approximately 2 seconds.
+
+### GET /mock/price
+
+Accepts an optional price query parameter. Default price is 100.
+
+Example: `/mock/price?price=250`
+
+Response fields: status, price, source.
+
+The mock service responds after approximately 1 second.
+
