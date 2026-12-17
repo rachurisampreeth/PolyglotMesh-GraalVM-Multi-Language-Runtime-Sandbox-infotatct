@@ -53,6 +53,7 @@ const languageLabel = {
 };
 
 const defaultPricingInput = '{"productId":"p2","quantity":2,"discountPercent":10}';
+const defaultDemoPricingInput = JSON.stringify(JSON.parse(defaultPricingInput), null, 2);
 const defaultAuditMap = JSON.stringify({ price: 1500, quantity: 4, discount: 10 }, null, 2);
 const defaultAuditCode = `audit["total"] = audit["price"] * audit["quantity"]
 audit["payable"] = round(audit["total"] * (1 - audit["discount"] / 100), 2)
@@ -61,6 +62,25 @@ const defaultPythonPricing = `subtotal = input["basePrice"] * input["quantity"]
 result = round(subtotal * (1 - input["discountPercent"] / 100), 2)`;
 const defaultJsValidation = `result = input.quantity <= input.stock && input.finalPrice >= 0;`;
 const emptyRun = { response: null, failure: '', showStack: false };
+const defaultStudioInput = language => language === 'java' ? '' : '{}';
+
+function parseStudioInput(language, text) {
+  if (language === 'java') return { stdin: text };
+  const input = JSON.parse(text.trim() || '{}');
+  if (!input || Array.isArray(input) || typeof input !== 'object') {
+    throw new Error('Must be an object');
+  }
+  return input;
+}
+
+function hasStudioInput(language, text) {
+  if (language === 'java') return text.length > 0;
+  try {
+    return Object.keys(parseStudioInput(language, text)).length > 0;
+  } catch {
+    return true; // Keep invalid input visible as configured until corrected or cleared.
+  }
+}
 
 const statusIcon = {
   OK: '✓',
@@ -112,6 +132,61 @@ function defineEditorTheme(monaco) {
       'editorWidget.border': '#43586b'
     }
   });
+}
+
+function DemoCode({ label, code }) {
+  return <div className="demo-code-block">
+    <div className="demo-code-header"><b>{label}</b><span>Read-only</span></div>
+    <pre><code>{code}</code></pre>
+  </div>;
+}
+
+function AuditDemo() {
+  return <div className="demo-body demo-source-workspace">
+    <p>Demonstrates Java-Python interoperability through GraalVM by modifying a shared Java map directly, without intermediate JSON serialization.</p>
+    <DemoCode label="Initial Java map (JSON view)" code={'{\n  "price": 1000\n}'}/>
+    <DemoCode label="Java map creation" code={'Map<String, Object> audit = new LinkedHashMap<>();\naudit.put("price", 1000);'}/>
+    <DemoCode label="Python script" code={"audit['price'] = audit['price'] + 500\nresult = audit['price']"}/>
+    <DemoCode label="Java readback" code={'audit.get("price")'}/>
+    <p>Run the audit to inspect the updated map value and interoperability flags in the console.</p>
+  </div>;
+}
+
+function PricingDemo({ pricingInput, setPricingInput }) {
+  const [catalog, setCatalog] = useState({ products: null, error: false });
+  useEffect(() => {
+    let active = true;
+    api('/api/data/products').then(products => {
+      if (active) setCatalog({ products: Array.isArray(products) ? products : [], error: false });
+    }).catch(() => {
+      if (active) setCatalog({ products: null, error: true });
+    });
+    return () => { active = false; };
+  }, []);
+
+  let productId = null;
+  try {
+    const input = JSON.parse(pricingInput);
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+      productId = Object.prototype.hasOwnProperty.call(input, 'productId') ? String(input.productId) : 'p2';
+    }
+  } catch { /* The existing Run action reports invalid JSON. */ }
+  const product = catalog.products?.find(row => row.id === productId);
+
+  return <div className="demo-body demo-source-workspace">
+    <p>Use MongoMock product data, Python pricing and JavaScript stock validation in one workflow.</p>
+    <div className="demo-request">
+      <div className="demo-request-heading"><label htmlFor="demo-pricing-input">Pricing input</label><button type="button" className="secondary demo-reset" onClick={() => setPricingInput(defaultDemoPricingInput)}>Reset input</button></div>
+      <textarea id="demo-pricing-input" aria-label="Pricing input JSON" value={pricingInput} onChange={e => setPricingInput(e.target.value)} spellCheck={false} rows={4}/>
+    </div>
+    <DemoCode label="Java product lookup" code={'Map<String, Object> product = db.product(productId);\ndouble basePrice = ((Number) product.get("price")).doubleValue();'}/>
+    {product ? <DemoCode label="MongoMock product data" code={JSON.stringify(product, null, 2)}/>
+      : <p className="demo-source-note" role="status">{productId === null ? 'Enter valid pricing JSON to preview the product.' : catalog.error ? 'Product preview is unavailable; the pipeline will retrieve the data when executed.' : !catalog.products ? 'Loading product data…' : 'No product matches the supplied product ID.'}</p>}
+    <p className="demo-source-note">Scripts are shown using runtime input names; the backend generates equivalent code with the actual values.</p>
+    <DemoCode label="Python pricing" code={'result = round(\n    input["basePrice"] * input["quantity"] *\n    (1 - input["discountPercent"] / 100), 2\n)'}/>
+    <DemoCode label="Java price verification" code={'double expected = PricingMath.calculate(\n    basePrice, quantity, discount);\nboolean validPrice = Double.isFinite(fromPython)\n    && fromPython >= 0\n    && Math.abs(expected - fromPython) <= 0.011;'}/>
+    <DemoCode label="JavaScript business validation" code={'result = (input.quantity <= input.stock)\n      && (input.finalPrice >= 0);'}/>
+  </div>;
 }
 
 function Metric({ caption, value, hint }) {
@@ -349,8 +424,9 @@ export default function App() {
   const [activeId, setActiveId] = useState(() => tabs.find(t => t.id === 'py')?.id || tabs[0].id);
   const [section, setSection] = useState('studio');
 
-  const [jsonInput, setJsonInput] = useState(defaultPricingInput);
-  const [pricingInput, setPricingInput] = useState(defaultPricingInput);
+  const [studioInputs, setStudioInputs] = useState({});
+  const [inputOpen, setInputOpen] = useState(false);
+  const [pricingInput, setPricingInput] = useState(defaultDemoPricingInput);
   const [auditCustom, setAuditCustom] = useState(false);
   const [pipelineCustom, setPipelineCustom] = useState(false);
   const [auditInput, setAuditInput] = useState(defaultAuditMap);
@@ -381,6 +457,9 @@ export default function App() {
 
   const active =
     tabs.find(t => t.id === activeId) || tabs[0];
+  const studioInput = studioInputs[active.id] ?? defaultStudioInput(active.language);
+  const inputConfigured = hasStudioInput(active.language, studioInput);
+  const updateStudioInput = text => setStudioInputs(prev => ({ ...prev, [active.id]: text }));
   const custom = section === 'audit' ? auditCustom : section === 'pipeline' && pipelineCustom;
   const mode = section === 'audit' || section === 'pipeline' ? `${section}${custom ? '-custom' : ''}` : 'single';
   const runKey = mode === 'single' ? `tab:${active.id}` : mode;
@@ -525,6 +604,11 @@ export default function App() {
     const next = tabs.filter(t => t.id !== activeId);
 
     setTabs(next);
+    setStudioInputs(prev => {
+      const updated = { ...prev };
+      delete updated[activeId];
+      return updated;
+    });
     setActiveId(next[0].id);
   };
 
@@ -539,12 +623,15 @@ export default function App() {
     let input = {};
     if (mode !== 'audit') {
       try {
-        input = JSON.parse(mode === 'pipeline' ? pricingInput : mode === 'pipeline-custom'
-          ? customPricingInput : mode === 'audit-custom' ? auditInput : jsonInput);
+        input = mode === 'single'
+          ? parseStudioInput(tab.language, studioInputs[tab.id] ?? defaultStudioInput(tab.language))
+          : JSON.parse(mode === 'pipeline' ? pricingInput : mode === 'pipeline-custom'
+            ? customPricingInput : auditInput);
         if (!input || Array.isArray(input) || typeof input !== 'object') {
           throw new Error('Must be an object');
         }
       } catch (e) {
+        if (mode === 'single') setInputOpen(true);
         writeResult({ failure: `Invalid JSON input: ${e.message}` });
         return;
       }
@@ -578,7 +665,7 @@ export default function App() {
       executionInFlight.current = false;
       setBusyKey(null);
     }
-  }, [tabs, activeId, jsonInput, pricingInput, auditInput, auditCode, customPricingInput, pricingPython, pricingJs, refresh]);
+  }, [tabs, activeId, studioInputs, pricingInput, auditInput, auditCode, customPricingInput, pricingPython, pricingJs, refresh]);
 
   useEffect(() => {
     const keydown = e => {
@@ -890,6 +977,18 @@ export default function App() {
                 </button>
 
                 <button
+                  type="button"
+                  className={`secondary studio-input-toggle${inputOpen ? ' input-open' : ''}`}
+                  aria-expanded={inputOpen}
+                  aria-controls="studio-input-panel"
+                  onClick={() => setInputOpen(open => !open)}
+                  title={inputConfigured ? 'Input is configured for this tab' : 'Optional program input'}
+                >
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="m6 8 2 2-2 2m5 0h3"/></svg>
+                  Input{inputConfigured && <span className="studio-input-indicator" aria-label="Configured"/>}
+                </button>
+
+                <button
                   className="primary"
                   disabled={busy}
                   onClick={() => run()}
@@ -903,7 +1002,33 @@ export default function App() {
 
             </div>
 
-            <div className="split">
+            <section id="studio-input-panel" className="input-panel studio-input-panel" hidden={!inputOpen}>
+              <div className="pane-bar">
+                <label className="pane-heading" htmlFor="studio-input-text">
+                  {active.language === 'java' ? 'Standard input' : 'Input data (JSON)'}
+                </label>
+                <div className="pane-actions">
+                  <button type="button" onClick={() => updateStudioInput(defaultStudioInput(active.language))}>Clear</button>
+                  <button type="button" onClick={() => setInputOpen(false)}>Close</button>
+                </div>
+              </div>
+              <textarea
+                id="studio-input-text"
+                value={studioInput}
+                onChange={e => updateStudioInput(e.target.value)}
+                placeholder={active.language === 'java' ? 'Enter standard input…' : '{ }'}
+                spellCheck={false}
+                rows={3}
+              />
+              <div className="studio-input-hint">
+                {active.language === 'java'
+                  ? <>Passed to <code>System.in</code> as plain text.</>
+                  : <>Available as <code>input</code> in {languageLabel[active.language]} scripts.</>}
+                <span>Input remains active when this panel is closed.</span>
+              </div>
+            </section>
+
+            <div className={`split studio-split${inputOpen ? '' : ' input-collapsed'}`}>
 
               <CodePanel
                 tabs={tabs}
@@ -925,36 +1050,6 @@ export default function App() {
               />
 
             </div>
-
-            <section className="input-panel">
-
-              <div className="pane-bar">
-
-                <span className="pane-heading">
-                  INPUT DATA
-                  <span className="tiny-note">
-                    JSON OBJECT
-                  </span>
-                </span>
-
-                <span className="muted">
-                  {active.language === 'java'
-                    ? <>Optional <code>stdin</code> string, e.g. {'{"stdin":"5\\n"}'} (Java runs standalone)</>
-                    : <>Available as <code>input</code> in guest scripts</>}
-                </span>
-
-              </div>
-
-              <textarea
-                aria-label="JSON input data"
-                value={jsonInput}
-                onChange={e =>
-                  setJsonInput(e.target.value)
-                }
-                spellCheck={false}
-              />
-
-            </section>
 
           </>
         )}
@@ -987,27 +1082,25 @@ export default function App() {
                 {custom ? (
                   <div className="demo-body custom-workspace">
                     {section === 'audit' ? <>
-                      <label className="custom-field">01 / Java map input
+                      <label className="custom-field">Java map input
                         <textarea aria-label="Custom audit JSON" value={auditInput} onChange={e => setAuditInput(e.target.value)} spellCheck={false} maxLength={2097152} rows={7}/>
                       </label>
-                      <label className="custom-field">02 / Python script
+                      <label className="custom-field">Python script
                         <textarea className="custom-code" aria-label="Custom audit Python" value={auditCode} onChange={e => setAuditCode(e.target.value)} spellCheck={false} maxLength={16000} rows={7}/>
                         <small>Use audit["key"], audit["object"]["key"] or audit["array"][0] to access and update values.</small>
                       </label>
                       <p>The console reports the original and updated Java map values, along with object identity and serialization status.</p>
                     </> : <>
-                      <p>Customize pricing and business validation while Java retains product lookup, numeric price checks and an independent stock guard.</p>
-                      <label className="custom-field">01 / Pricing input
+                      <label className="custom-field">Pricing input
                         <textarea aria-label="Custom pricing JSON" value={customPricingInput} onChange={e => setCustomPricingInput(e.target.value)} spellCheck={false} maxLength={16000} rows={4}/>
                       </label>
-                      <label className="custom-field">02 / Python pricing
+                      <label className="custom-field">Python pricing
                         <textarea className="custom-code" aria-label="Custom pricing Python" value={pricingPython} onChange={e => setPricingPython(e.target.value)} spellCheck={false} maxLength={16000} rows={6}/>
                         <small>Read input["basePrice"], input["quantity"], input["discountPercent"]. Assign a nonnegative numeric result, rounded to two decimal places.</small>
                       </label>
-                      <div className="demo-stage"><span>03 / Java</span><b>Validate the price</b><p>Checks type, finite value, range and precision; custom formulas are allowed.</p></div>
-                      <label className="custom-field">04 / JavaScript business validation
+                      <div className="demo-stage"><span>Java</span><b>Price validation</b><p>Ensures the calculated price is a finite number within the permitted range, with no more than two decimal places.</p></div>
+                      <label className="custom-field">JavaScript business validation
                         <textarea className="custom-code" aria-label="Custom pricing JavaScript" value={pricingJs} onChange={e => setPricingJs(e.target.value)} spellCheck={false} maxLength={16000} rows={5}/>
-                        <small>Read input.stock, input.quantity and input.finalPrice. Assign boolean result. Final approval also requires sufficient stock.</small>
                       </label>
                     </>}
                     <button className="secondary demo-reset custom-reset" disabled={running} onClick={() => {
@@ -1016,21 +1109,9 @@ export default function App() {
                     }}>Reset custom example</button>
                   </div>
                 ) : section === 'audit' ? (
-                  <div className="demo-body">
-                    <p>Run the built-in audit to verify that Python can modify the same Java map through GraalVM, without JSON serialization between languages.</p>
-                    <div className="demo-stage"><span>01 / Java</span><b>Create the map</b><pre>{'price = 1000'}</pre></div>
-                    <div className="demo-stage"><span>02 / Python</span><b>Modify the shared object</b><pre>{"audit['price'] += 500"}</pre></div>
-                    <div className="demo-stage"><span>03 / Java</span><b>Read the original map</b><p>Expected value: 1500. The console reports the actual result and object-sharing flags.</p></div>
-                    <p className="muted">Fixed demonstration; no user input is required.</p>
-                  </div>
+                  <AuditDemo/>
                 ) : (
-                  <div className="demo-body">
-                    <p>Use MongoMock product data, Python pricing and JavaScript stock validation in one workflow.</p>
-                    <div className="demo-stage"><span>01 / Java</span><b>Retrieve product</b><p>Look up the product and its stock.</p></div>
-                    <div className="demo-stage"><span>02 / Python</span><b>Calculate discounted price</b><p>Apply quantity and discount.</p></div>
-                    <div className="demo-stage"><span>03 / Java</span><b>Verify price</b><p>Check the calculated value against the Java formula.</p></div>
-                    <div className="demo-stage"><span>04 / JavaScript</span><b>Validate stock and price</b><p>Return whether the purchase satisfies the validation rules.</p></div>
-                  </div>
+                  <PricingDemo pricingInput={pricingInput} setPricingInput={setPricingInput}/>
                 )}
               </section>
               <ConsolePanel
@@ -1042,16 +1123,7 @@ export default function App() {
                 emptyMessage={section === 'audit' ? 'Run the audit to see the actual shared-map result.' : 'Run the pricing pipeline to see the actual price, validation result and execution steps.'}
               />
             </div>
-            {section === 'pipeline' && !custom && (
-              <section className="input-panel">
-                <div className="pane-bar">
-                  <span className="pane-heading">PRICING INPUT <span className="tiny-note">JSON OBJECT</span></span>
-                  <button className="secondary demo-reset" onClick={() => setPricingInput(defaultPricingInput)}>Reset input</button>
-                </div>
-                <textarea aria-label="Pricing input JSON" value={pricingInput}
-                  onChange={e => setPricingInput(e.target.value)} spellCheck={false} />
-              </section>
-            )}
+
           </>
         )}
 

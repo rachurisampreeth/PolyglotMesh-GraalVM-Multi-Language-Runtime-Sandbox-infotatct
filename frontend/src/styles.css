@@ -240,3 +240,28 @@ tbody tr:hover { background: #f8fafc; }
 .custom-field textarea.custom-code { background: #15212e; color: #e0e8f2; border-color: #34485e; }
 .custom-field small { color: var(--muted); font-size: 11px; line-height: 1.55; font-weight: 400; }
 .custom-reset { justify-self: start; }
+
+/* Read-only source previews in the existing demo workspaces. */
+.demo-source-workspace { gap: 14px; }
+.demo-code-block, .demo-request { min-width: 0; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+.demo-code-header, .demo-request-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; background: #f0f4f8; color: var(--ink); font-size: 12px; font-weight: 700; }
+.demo-code-header span { color: var(--muted); font-size: 10px; font-weight: 500; white-space: nowrap; }
+.demo-code-block pre { margin: 0; padding: 12px; color: #e0e8f2; background: #15212e; font: 12px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.demo-code-block code { font: inherit; }
+.demo-request textarea { display: block; width: 100%; min-height: 85px; border: 0; border-top: 1px solid var(--border); padding: 12px; background: #f8fafc; color: #24476a; font: 13px/1.65 var(--mono); resize: vertical; }
+.demo-request textarea:focus-visible { outline-offset: -3px; }
+.demo-source-workspace .demo-source-note { font-size: 12px; color: var(--muted); }
+
+/* Optional Code Studio input: hidden by default, independent of demo inputs. */
+.studio-input-toggle { display: inline-flex; align-items: center; gap: 7px; }
+.studio-input-toggle svg { width: 16px; height: 16px; }
+.studio-input-toggle.input-open { color: var(--accent); border-color: #9bb6db; background: var(--accent-soft); }
+.studio-input-indicator { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.studio-input-panel { margin: 0 0 14px; }
+.studio-input-panel[hidden] { display: none; }
+.studio-input-panel .pane-heading { text-transform: none; letter-spacing: .2px; font-size: 12px; }
+.studio-input-panel textarea { min-height: 78px; }
+.studio-input-hint { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; border-top: 1px solid var(--border); padding: 8px 15px; color: var(--muted); font-size: 11px; }
+@media (min-width: 1001px) {
+  .studio-split.input-collapsed { --workspace-height: clamp(360px, calc(100vh - 260px), 760px); }
+}
