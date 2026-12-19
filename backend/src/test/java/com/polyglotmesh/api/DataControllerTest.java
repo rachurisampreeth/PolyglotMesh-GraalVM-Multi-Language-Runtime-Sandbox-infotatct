@@ -162,5 +162,21 @@ class DataControllerTest {
                 .expectBody()
                 .json("[]");
     }
+
+    @Test
+    void ignoresBlankProductFilters() {
+        when(dataStore.getProducts())
+                .thenReturn(new MockDataStore().getProducts());
+
+        webTestClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/api/data/products")
+                        .queryParam("name", "")
+                        .queryParam("category", "   ")
+                        .build())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(5);
+    }
 }
 
